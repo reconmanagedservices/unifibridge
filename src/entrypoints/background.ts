@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { syncRegistrations } from '../background/site-registry';
+import { completePendingAuthorizations, notePendingAuthorization, syncRegistrations } from '../background/site-registry';
 import { type EngineGrantResponse, GRANT_RE, type PageStatus, type RuntimeMessage, type TabStatusResponse } from '../shared/messages';
 import { authorizedOrigins, normalizeOrigin } from '../shared/settings';
 import { loadPolicy, loadState } from '../shared/storage';
@@ -16,7 +16,11 @@ export default defineBackground(() => {
     }
   });
   browser.runtime.onStartup.addListener(() => void syncRegistrations());
-  browser.permissions.onAdded.addListener(() => void syncRegistrations());
+  browser.permissions.onAdded.addListener(() => {
+    void completePendingAuthorizations()
+      .catch(() => [])
+      .then(() => syncRegistrations());
+  });
   browser.permissions.onRemoved.addListener(() => void syncRegistrations());
   browser.storage.onChanged.addListener((_c, area) => {
     if (area === 'local' || area === 'managed') void syncRegistrations();
@@ -73,6 +77,9 @@ export default defineBackground(() => {
         const ok = g && g.exp > Date.now() && g.tabId === sender.tab?.id;
         return Promise.resolve({ origin: ok ? g.origin : null } satisfies EngineGrantResponse);
       }
+      case 'note-pending-authorization':
+        if (!fromExtensionPage(sender) || typeof msg.origin !== 'string') return;
+        return notePendingAuthorization(msg.origin).then((ok) => ({ ok }));
       case 'sync-registrations':
         if (!fromExtensionPage(sender)) return;
         return syncRegistrations().then(() => ({ ok: true }));

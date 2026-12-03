@@ -85,7 +85,11 @@ function App() {
 
   const enableSite = useCallback(async () => {
     if (!origin) return;
-    // permissions.request must run directly from the click handler.
+    // Firefox closes this popup while the permission prompt is open, which
+    // ends this function before it can save anything, so tell the background
+    // first; it finishes authorizing the site when the permission is granted.
+    // Not awaited: permissions.request must run directly from the click handler.
+    void browser.runtime.sendMessage({ type: 'note-pending-authorization', origin }).catch(() => {});
     const granted = await browser.permissions.request({ origins: [originToPattern(origin)] });
     if (!granted) {
       setMessage('Permission was not granted.');

@@ -3,6 +3,7 @@
 // page's CSP) and hands the page one MessagePort per worker.
 import { browser } from 'wxt/browser';
 import { ENGINE_PORTS_MESSAGE, type EngineGrantResponse, GRANT_RE } from '../../shared/messages';
+import { withWindowMse } from '../../codecs/detection/capabilities';
 import { capabilityIsFresh, loadCapability, saveCapability } from '../../shared/storage';
 import { EngineClient } from '../../protect/player-integration/engine-client';
 
@@ -39,7 +40,7 @@ async function main() {
     w.postMessage({ t: 'connect' }, [ch.port1]);
     const client = new EngineClient([ch.port2]);
     try {
-      const report = await client.probe(browser.runtime.getURL('/samples/compat-hevc-320x180.mp4'));
+      const report = withWindowMse(await client.probe(browser.runtime.getURL('/samples/compat-hevc-320x180.mp4')));
       await saveCapability(report);
     } finally {
       w.terminate();

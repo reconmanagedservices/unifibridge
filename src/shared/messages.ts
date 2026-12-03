@@ -90,7 +90,13 @@ export type RuntimeMessage =
   /** Content script → background: allow one engine frame for this frame's origin. */
   | { type: 'engine-grant'; grant: string }
   /** Engine host page → background: redeem a grant (once) for the page origin. */
-  | { type: 'claim-engine-grant'; grant: string };
+  | { type: 'claim-engine-grant'; grant: string }
+  /**
+   * Popup → background, sent just before permissions.request(). Firefox closes
+   * the popup while its permission prompt is open, so the popup cannot finish
+   * authorizing the site itself; the background does it when the grant lands.
+   */
+  | { type: 'note-pending-authorization'; origin: string };
 
 export interface EngineGrantResponse {
   /** Origin that may receive engine ports, or null if the grant is invalid. */

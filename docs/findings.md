@@ -68,7 +68,7 @@ Performance and soak results are in [`benchmarks.md`](benchmarks.md):
 
 | Criterion | Status | Notes |
 |---|---|---|
-| Installable in Chrome, Firefox, Edge | 🟡 | Chrome: loaded and tested. Edge: the build is produced (same Chromium engine) but was not installed. Firefox: the MV3 build is produced (min version 130) but no Firefox was available, and the AMO linter was not run. |
+| Installable in Chrome, Firefox, Edge | 🟡 | Chrome: loaded and tested. Edge: the build is produced (same Chromium engine) but was not installed. Firefox: user-tested on Firefox 161 on Windows, where the compatibility test passes (no native HEVC; hevc.js decode plus Firefox's own H.264 encoder, 30/30 frames shown). That first test found that enabling a site from the popup did not stick in Firefox, which closes the popup while the permission prompt is open; this is fixed. Live Protect playback in Firefox is not yet confirmed, and the AMO linter was not run. |
 | Shared codebase, browser-specific builds | ✅ | WXT: `build:chrome`, `build:edge`, `build:firefox`; CI packages all three. |
 | Authorized local and remote Protect access | 🟡 | Local consoles via per-origin runtime grants or policy; `unifi.ui.com` by default. The remote media path (WebRTC?) is unverified. |
 | Detects Enhanced Encoding automatically | 🟡 | Detects HEVC SourceBuffers and progressive HEVC on Protect-like pages. Real Protect versions are unverified. |

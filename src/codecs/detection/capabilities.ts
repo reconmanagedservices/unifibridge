@@ -41,6 +41,25 @@ export interface CapabilityReport {
 
 export type NativeIsTypeSupported = (type: string) => boolean;
 
+/**
+ * The probe runs in a worker, and some browsers (Firefox) have no MediaSource
+ * in workers. Call this from an extension page (never patched by the bridge)
+ * to fill in the MSE answers the worker could not get.
+ */
+export function withWindowMse(report: CapabilityReport): CapabilityReport {
+  if (typeof MediaSource === 'undefined') return report;
+  const mse = { ...report.mse };
+  for (const [k, t] of Object.entries(HEVC_TEST_TYPES)) {
+    if (mse[k] !== null && mse[k] !== undefined) continue;
+    try {
+      mse[k] = MediaSource.isTypeSupported(t);
+    } catch {
+      mse[k] = null;
+    }
+  }
+  return { ...report, mse };
+}
+
 export async function probeCapabilities(opts: {
   nativeIsTypeSupported?: NativeIsTypeSupported;
   sampleBytes?: Uint8Array;

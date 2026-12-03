@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
 import '../../shared/ui/theme.css';
 import type { CapabilityReport } from '../../codecs/detection/capabilities';
-import { HEVC_TEST_TYPES } from '../../codecs/detection/capabilities';
+import { HEVC_TEST_TYPES, withWindowMse } from '../../codecs/detection/capabilities';
 import type { DecoderKind } from '../../codecs/transcoding/types';
 import { buildReport } from '../../diagnostics/report';
 import { EngineClient } from '../../protect/player-integration/engine-client';
@@ -140,7 +140,7 @@ function App() {
     const { client, worker } = newEngine();
     try {
       const sampleUrl = browser.runtime.getURL(SAMPLE);
-      const report = await client.probe(sampleUrl);
+      const report = withWindowMse(await client.probe(sampleUrl));
       setCap(report);
       await saveCapability(report);
       const bytes = await (await fetch(sampleUrl)).arrayBuffer();
