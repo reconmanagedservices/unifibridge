@@ -166,7 +166,7 @@ test.describe('with the extension', () => {
     const tabId = await background.evaluate(async () => (await chrome.tabs.query({ url: 'http://localhost/*' }))[0]!.id!);
     const diag = await context.newPage();
     await diag.goto(`chrome-extension://${extensionId}/diagnostics.html#tab=${tabId}`);
-    await expect(diag.getByText('WASM software (libde265)').first()).toBeVisible({ timeout: 15_000 });
+    await expect(diag.getByText('WASM software (hevc.js)').first()).toBeVisible({ timeout: 15_000 });
     await expect(diag.getByText(/^Protect detected/)).toBeVisible();
     await expect(diag.locator('td', { hasText: '640×360' }).first()).toBeVisible();
   });

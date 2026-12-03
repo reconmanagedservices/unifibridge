@@ -17,13 +17,14 @@
     "build:wasm": "bash native/libde265-wasm/build.sh",
     "fixtures": "bash scripts/make-fixtures.sh",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "wxt build && vitest run",
     "test:e2e": "npm run build:e2e && playwright test --trace off",
     "postinstall": "wxt prepare",
-    "build:e2e": "PVB_ENTERPRISE=1 PVB_OUT_DIR=.output-e2e wxt build"
+    "build:e2e": "PVB_ENTERPRISE=1 PVB_OUT_DIR=.output-e2e wxt build",
+    "bench": "bash scripts/bench/make-bench-clips.sh && vitest run --config vitest.bench.config.ts && node scripts/bench/avc-encode.bench.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.63.0",
+    "@playwright/test": "1.63.0",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -33,6 +34,7 @@
     "wxt": "^0.21.5"
   },
   "dependencies": {
+    "@hevcjs/core": "1.9.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }

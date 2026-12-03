@@ -4,6 +4,7 @@ import { browser } from 'wxt/browser';
 import '../../shared/ui/theme.css';
 import type { CapabilityReport } from '../../codecs/detection/capabilities';
 import { HEVC_TEST_TYPES } from '../../codecs/detection/capabilities';
+import type { DecoderKind } from '../../codecs/transcoding/types';
 import { buildReport } from '../../diagnostics/report';
 import { EngineClient } from '../../protect/player-integration/engine-client';
 import { Disclaimer, decoderLabel, fmt, stateClass, useSettingsState } from '../../shared/ui/common';
@@ -196,7 +197,7 @@ function App() {
     if (bridgeOk)
       return {
         cls: 'ok',
-        text: `This browser cannot play HEVC natively, but the bridge works here using ${decoderLabel({ decoder: (cap?.bridgeTest?.decoder as 'wasm') ?? 'wasm', decoderHardware: 'unknown' })}.`,
+        text: `This browser cannot play HEVC natively, but the bridge works here using ${decoderLabel({ decoder: (cap?.bridgeTest?.decoder as DecoderKind | undefined) ?? 'hevcjs', decoderHardware: 'unknown' })}.`,
       };
     if (!cap?.h264Encoder) return { cls: 'bad', text: 'No H.264 encoder is available through WebCodecs in this browser, so bridged playback is not possible. Update the browser or try Chrome/Edge.' };
     return { cls: 'bad', text: 'The bridge could not decode the sample footage on this browser. Export a report and file an issue.' };

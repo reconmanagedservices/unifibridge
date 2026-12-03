@@ -4,7 +4,8 @@
 
 import type { Sample, TrackInfo } from '../../media/demuxing/mp4-demuxer';
 
-export type DecoderKind = 'webcodecs' | 'wasm';
+/** 'wasm' = libde265; 'hevcjs' = hevc.js (both software WASM decoders). */
+export type DecoderKind = 'webcodecs' | 'hevcjs' | 'wasm';
 
 /** A decoded picture that can become a WebCodecs VideoFrame. */
 export interface DecodedPicture {

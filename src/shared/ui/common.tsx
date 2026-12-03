@@ -31,6 +31,7 @@ export function useSettingsState() {
 export function decoderLabel(s: Pick<TranscoderStats, 'decoder' | 'decoderHardware'> | null | undefined): string {
   if (!s) return '—';
   if (s.decoder === 'webcodecs') return s.decoderHardware === true ? 'WebCodecs (hardware)' : 'WebCodecs';
+  if (s.decoder === 'hevcjs') return 'WASM software (hevc.js)';
   if (s.decoder === 'wasm') return 'WASM software (libde265)';
   return '—';
 }

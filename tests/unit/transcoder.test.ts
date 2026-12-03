@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Libde265Decoder } from '../../src/codecs/wasm/libde265-decoder';
 import { preloadWasmModule, WasmHevcBackend } from '../../src/codecs/wasm/wasm-backend';
+import { HevcJsBackend } from '../../src/codecs/wasm/hevcjs-backend';
 import { Transcoder } from '../../src/codecs/transcoding/transcoder';
 import type {
   DecodedPicture,
@@ -11,7 +12,8 @@ import type {
   VideoEncoderBackend,
 } from '../../src/codecs/transcoding/types';
 import { Fmp4StreamParser, type Sample } from '../../src/media/demuxing/mp4-demuxer';
-import { fixture, md5, publicFile, readFrameMd5 } from './helpers';
+import { readFileSync } from 'node:fs';
+import { ROOT, fixture, md5, publicFile, readFrameMd5 } from './helpers';
 
 /** Node has no WebCodecs: a fake encoder that records what it was given. */
 function fakeEncoderFactory(log: { keys: number[]; pics: string[] }): EncoderFactory {
@@ -69,6 +71,14 @@ const fakeDecoderFactory: DecoderFactory = async () => {
 
 const wasmDecoderFactory: DecoderFactory = async (track) => WasmHevcBackend.create(track);
 
+const hevcJsModule = new WebAssembly.Module(new Uint8Array(readFileSync(`${ROOT}node_modules/@hevcjs/core/wasm/hevc-decode.wasm`)));
+const hevcJsDecoderFactory: DecoderFactory = async (track) => HevcJsBackend.fromModule(track, hevcJsModule);
+
+const SOFTWARE_DECODERS = [
+  { name: 'libde265', kind: 'wasm', factory: wasmDecoderFactory },
+  { name: 'hevc.js', kind: 'hevcjs', factory: hevcJsDecoderFactory },
+] as const;
+
 function outputSamples(chunks: Uint8Array[]) {
   const p = new Fmp4StreamParser();
   const ev = chunks.flatMap((c) => p.push(c));
@@ -113,25 +123,6 @@ describe('Transcoder', () => {
     expect(t.stats.framesIn).toBe(120);
     expect(t.stats.framesEncoded).toBe(120);
     expect(t.stats.state).toBe('active');
-  });
-
-  it('decodes real HEVC with the WASM backend: bit-exact pictures reach the encoder', async () => {
-    preloadWasmModule(new WebAssembly.Module(publicFile('wasm/libde265-simd.wasm')));
-    const log = { keys: [] as number[], pics: [] as string[] };
-    const t = new Transcoder({ decoderFactory: wasmDecoderFactory, encoderFactory: fakeEncoderFactory(log), preferHardware: false });
-    const bytes = new Uint8Array(publicFile('samples/compat-hevc-320x180.mp4'));
-    await feed(t, bytes, 1500);
-    expect(log.pics).toEqual(readFrameMd5('compat-hevc-320x180.framemd5'));
-    expect(t.stats.decoder).toBe('wasm');
-    expect(t.stats.decoderInitMs).not.toBeNull();
-  });
-
-  it('handles hev1 (in-band parameter sets) the same as hvc1', async () => {
-    preloadWasmModule(new WebAssembly.Module(publicFile('wasm/libde265-simd.wasm')));
-    const log = { keys: [] as number[], pics: [] as string[] };
-    const t = new Transcoder({ decoderFactory: wasmDecoderFactory, encoderFactory: fakeEncoderFactory(log), preferHardware: false });
-    await feed(t, fixture('av-hev1-640x360.mp4'), 100_000);
-    expect(log.pics).toHaveLength(120);
   });
 
   it('waits for a key frame after a discontinuity (seek)', async () => {
@@ -184,6 +175,51 @@ describe('Transcoder', () => {
   });
 });
 
+describe.each(SOFTWARE_DECODERS)('Transcoder with the $name software decoder', ({ kind, factory }) => {
+  const make = (log: { keys: number[]; pics: string[] }) => {
+    preloadWasmModule(new WebAssembly.Module(publicFile('wasm/libde265-simd.wasm')));
+    return new Transcoder({ decoderFactory: factory, encoderFactory: fakeEncoderFactory(log), preferHardware: false });
+  };
+
+  it('decodes real HEVC: bit-exact pictures reach the encoder', async () => {
+    const log = { keys: [] as number[], pics: [] as string[] };
+    const t = make(log);
+    await feed(t, new Uint8Array(publicFile('samples/compat-hevc-320x180.mp4')), 1500);
+    expect(log.pics).toEqual(readFrameMd5('compat-hevc-320x180.framemd5'));
+    expect(t.stats.decoder).toBe(kind);
+    expect(t.stats.decoderInitMs).not.toBeNull();
+  });
+
+  it('handles hev1 (in-band parameter sets) the same as hvc1', async () => {
+    const log = { keys: [] as number[], pics: [] as string[] };
+    await feed(make(log), fixture('av-hev1-640x360.mp4'), 100_000);
+    expect(log.pics).toHaveLength(120);
+  });
+
+  it('gives reordered (B-frame) pictures their own presentation timestamps', async () => {
+    const pics: [number, string][] = [];
+    const log = { keys: [] as number[], pics: [] as string[] };
+    const t = new Transcoder({
+      decoderFactory: async (track, o) => {
+        const d = await factory(track, o);
+        const wrap = (ps: DecodedPicture[]) => {
+          for (const p of ps) pics.push([p.ptsTicks, md5((p as unknown as { yuv: { data: Uint8Array } }).yuv.data)]);
+          return ps;
+        };
+        return { ...d, kind: d.kind, hardwareAccelerated: false, decode: async (s, l) => wrap(await d.decode(s, l)), flush: async () => wrap(await d.flush()), reset: () => d.reset(), close: () => d.close() };
+      },
+      encoderFactory: fakeEncoderFactory(log),
+      preferHardware: false,
+    });
+    const bytes = fixture('bframes-hvc1-320x180.mp4');
+    await feed(t, bytes, 4096);
+    const inPts = inputSamples(bytes).map((s) => s.pts).sort((a, b) => a - b);
+    // Display order (sorted by pts) must match ffmpeg's display-order MD5s.
+    expect(pics.map(([p]) => p).sort((a, b) => a - b)).toEqual(inPts);
+    expect([...pics].sort((a, b) => a[0] - b[0]).map(([, h]) => h)).toEqual(readFrameMd5('bframes-hvc1-320x180.framemd5'));
+  });
+});
+
 it('libde265 reports a version string', async () => {
   const d = await Libde265Decoder.create(new WebAssembly.Module(publicFile('wasm/libde265.wasm')));
   expect(d.version()).toMatch(/^1\.0\./);
@@ -204,11 +240,13 @@ describe('progressive (export) remux', () => {
     const orig = file.samples.get(1)!;
     expect(samples.map((s) => [s.pts, s.isSync, md5(s.data)])).toEqual(orig.map((s) => [s.pts, s.isSync, md5(s.data)]));
 
-    preloadWasmModule(new WebAssembly.Module(publicFile('wasm/libde265-simd.wasm')));
-    const log = { keys: [] as number[], pics: [] as string[] };
-    const t = new Transcoder({ decoderFactory: wasmDecoderFactory, encoderFactory: fakeEncoderFactory(log), preferHardware: false });
-    for (const c of chunks) await t.append(c);
-    await t.flush();
-    expect(log.pics).toHaveLength(60);
+    for (const { factory } of SOFTWARE_DECODERS) {
+      preloadWasmModule(new WebAssembly.Module(publicFile('wasm/libde265-simd.wasm')));
+      const log = { keys: [] as number[], pics: [] as string[] };
+      const t = new Transcoder({ decoderFactory: factory, encoderFactory: fakeEncoderFactory(log), preferHardware: false });
+      for (const c of chunks) await t.append(c);
+      await t.flush();
+      expect(log.pics).toHaveLength(60);
+    }
   });
 });

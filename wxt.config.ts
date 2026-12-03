@@ -1,4 +1,5 @@
 import { defineConfig } from 'wxt';
+import { HEVCJS_WASM, hevcJsGlue } from './build/hevcjs-glue-plugin';
 
 // Enterprise builds move the broad host permission from optional to granted so
 // that force-installed deployments can activate on policy-listed origins
@@ -12,6 +13,15 @@ export default defineConfig({
   publicDir: 'src/public',
   outDir: process.env.PVB_OUT_DIR ?? '.output',
   modules: ['@wxt-dev/module-react'],
+  vite: () => ({ plugins: [hevcJsGlue()] }),
+  // hevc.js ships its WASM binary in the npm package; copy it next to
+  // libde265's so both decoders load the same way (and are web-accessible for
+  // the in-page fallback engine).
+  hooks: {
+    'build:publicAssets': (_wxt, files) => {
+      files.push({ absoluteSrc: HEVCJS_WASM, relativeDest: 'wasm/hevcjs.wasm' });
+    },
+  },
   manifestVersion: 3,
   manifest: ({ browser }) => ({
     name: 'Protect Video Bridge',
@@ -36,7 +46,7 @@ export default defineConfig({
           browser_specific_settings: {
             gecko: {
               id: 'protect-video-bridge@reconms.invalid',
-              strict_min_version: '128.0',
+              strict_min_version: '130.0',
               data_collection_permissions: { required: ['none'] },
             },
           },

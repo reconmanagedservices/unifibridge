@@ -4,6 +4,7 @@
 
 import { Transcoder } from '../transcoding/transcoder';
 import { defaultDecoderFactory } from '../transcoding/decoder-factory';
+import type { DecoderKind } from '../transcoding/types';
 import { WebCodecsAvcEncoder, findAvcEncoderConfig } from '../webcodecs/avc-encoder';
 import { wasmSimdSupported } from '../wasm/libde265-decoder';
 
@@ -96,7 +97,7 @@ export async function probeCapabilities(opts: {
     // Verify the WebCodecs HEVC path separately so a false-positive
     // isConfigSupported never selects a decoder that produces no frames.
     if (webCodecsHevc.any) {
-      const r = await runBridgeTest(opts.sampleBytes, true, ['wasm']);
+      const r = await runBridgeTest(opts.sampleBytes, true, ['hevcjs', 'wasm']);
       report.webCodecsHevcVerified = r.ok && r.decoder === 'webcodecs';
     } else {
       report.webCodecsHevcVerified = false;
@@ -114,7 +115,7 @@ export async function probeCapabilities(opts: {
 export async function runBridgeTest(
   sample: Uint8Array,
   preferHardware: boolean,
-  exclude: ('webcodecs' | 'wasm')[],
+  exclude: DecoderKind[],
 ): Promise<NonNullable<CapabilityReport['bridgeTest']>> {
   const t0 = performance.now();
   const tx = new Transcoder({

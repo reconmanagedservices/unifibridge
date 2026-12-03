@@ -93,11 +93,15 @@ export function startBridgeMain(opts: MainWorldOptions = {}) {
   const connectInPage = async (): Promise<MessagePort[]> => {
     // Fallback when the extension frame is unavailable: run the engine on
     // the page's main thread (needs the page CSP to allow WebAssembly).
-    const [{ EngineCore }, { setWasmBaseUrl }] = await Promise.all([
+    const [{ EngineCore }, { setWasmBaseUrl }, { setHevcJsBaseUrl }] = await Promise.all([
       import('../workers/engine-core'),
       import('../codecs/wasm/wasm-backend'),
+      import('../codecs/wasm/hevcjs-backend'),
     ]);
-    if (cfg?.extensionBase) setWasmBaseUrl(cfg.extensionBase + 'wasm/');
+    if (cfg?.extensionBase) {
+      setWasmBaseUrl(cfg.extensionBase + 'wasm/');
+      setHevcJsBaseUrl(cfg.extensionBase + 'wasm/');
+    }
     const core = new EngineCore();
     const ch = new MessageChannel();
     core.attach(ch.port1);

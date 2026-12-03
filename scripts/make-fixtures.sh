@@ -38,6 +38,12 @@ $FF -f lavfi -i testsrc2=size=640x360:rate=30 -t 4 -pix_fmt yuv420p -c:v libx265
 $FF -f lavfi -i testsrc2=size=640x360:rate=30 -t 2 -pix_fmt yuv420p -c:v libx265 \
   -x265-params "$X265_IP" -tag:v hvc1 -movflags +faststart "$FX/export-hvc1-640x360.mp4"
 
+# B-frames in fMP4 (composition offsets): checks pts mapping of reordered output.
+$FF -f lavfi -i testsrc2=size=320x180:rate=30 -frames:v 45 -pix_fmt yuv420p -c:v libx265 \
+  -x265-params "$X265_B" -tag:v hvc1 \
+  -movflags +frag_keyframe+empty_moov+default_base_moof "$FX/bframes-hvc1-320x180.mp4"
+$FF -i "$FX/bframes-hvc1-320x180.mp4" -f framemd5 -c:v rawvideo "$FX/bframes-hvc1-320x180.framemd5"
+
 # 3. Tiny bundled sample for the in-extension compatibility test.
 $FF -f lavfi -i testsrc2=size=320x180:rate=30 -t 1 -pix_fmt yuv420p -c:v libx265 \
   -x265-params "$X265_IP" -tag:v hvc1 \
