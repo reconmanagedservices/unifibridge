@@ -59,7 +59,7 @@ The hevc.js decoder alone, without conversion, measured 68.5 fps at 1080p and 17
 | Run | Load | Result |
 |---|---|---|
 | 3 min (smoke) | 2 × 640×360 30 fps | Pass. RSS 1232 → 1257 MB, page heap 2.6–3.3 MB, ~29.4 fps per tile, ~1.4 % compositor drops, 0 errors |
-| 45 min | 4 × 640×360 30 fps | _See below_ |
+| 21.5 min (stopped by a container restart; planned 45) | 4 × 640×360 30 fps | Pass for the whole run. RSS rose during warm-up (1324 → ~1450 MB by minute 5.5), then held flat at 1447–1499 MB through minute 21.5. Page heap 4.2–4.8 MB. Every tile kept advancing (~29.4 fps each), ~1.3 % compositor drops, 0 engine errors |
 
 ## 5. Against the user story targets (§14)
 
@@ -73,8 +73,8 @@ The hevc.js decoder alone, without conversion, measured 68.5 fps at 1080p and 17
 | 4K | Where resources permit | Decode alone reaches 16 fps here, so 4K30 needs WebCodecs/hardware or a faster CPU. Use "Balanced" or "Performance" to cap the output. | ⚠️ |
 | Multi-camera 4 / 9 / 16 / 32 | Adaptive | 4 × 720p at ~24 fps on 4 vCPUs. Off-screen tiles are suspended and the decoder slot limit applies. Larger grids should use Protect's lower-resolution channels. | ⚠️ partial |
 | Dropped frames | < 1 % | 0 % at 720p; 2.2 % at 1080p on this vCPU | ⚠️ hardware-dependent |
-| Continuous playback | 24 h | 45 min here; the harness supports any duration | ⚠️ 24 h not run |
-| Memory | Bounded, no leaks | See section 4 | see above |
+| Continuous playback | 24 h | 21.5 min here; the harness supports any duration | ⚠️ 24 h not run |
+| Memory | Bounded, no leaks | Flat after warm-up for 16 min (section 4). Per-process sampling: page renderer 387–391 MB, engine process 224–270 MB (GC cycles), all others constant | ✅ for the tested duration |
 | External video transmission | Zero | No network code in the engine. The page CSP and manifest forbid remote code. | ✅ |
 
 **Bottom line.** On this low-clock cloud vCPU, software decoding sustains one 1080p30 or several 720p cameras. A current desktop CPU should have roughly 1.5–2× the per-core headroom, which is enough for about 2–3 1080p streams or a 4–9 tile grid on Protect's medium-quality channels. That is an estimate that still needs checking on the reference hardware. 4K and large grids at full resolution need platform (hardware) HEVC decoding, which the extension prefers automatically wherever it works.

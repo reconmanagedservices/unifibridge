@@ -127,6 +127,9 @@ test.describe('with the extension', () => {
       )
       .toEqual({ total: 4, suspended: 1 });
     expect((await videoHealth(page, 'video', 3)).frames).toBe(0);
+    // Decoding ran in the extension-origin engine frame (granted via the
+    // background), not the in-page fallback.
+    expect((JSON.parse(statuses.at(-1)!) as { engine: string }).engine).toBe('extension-frame');
   });
 
   test('stays inactive on unauthorized origins and non-Protect pages', async ({ context, background }) => {

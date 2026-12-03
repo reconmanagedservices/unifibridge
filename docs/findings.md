@@ -60,7 +60,7 @@ Performance and soak results are in [`benchmarks.md`](benchmarks.md):
 - 1080p30 plays at 30 fps.
 - First frame in 0.5–1.2 s.
 - 4 × 720p plays at about 24 fps on a 4-vCPU 2.1 GHz machine.
-- Memory stays bounded over a 45-minute, 4-camera soak.
+- Memory stays flat after warm-up over a 21.5-minute, 4-camera soak.
 
 ## 5. Acceptance criteria (§15) status
 
@@ -82,7 +82,7 @@ Performance and soak results are in [`benchmarks.md`](benchmarks.md):
 | Prefers hardware acceleration | 🟡 | WebCodecs first when verified, and H.264 encoding uses the browser (hardware where available). No HEVC hardware was available to test with. |
 | Adaptive multi-camera | 🟡 | Visibility suspension, decoder slots, worker pool and performance profiles. Measured on 4 tiles; 9, 16 and 32 not measured. |
 | Recovers from decoder failures and network interruptions | ✅ (unit) | Decoder fallback; key-frame resync after seek, suspend or discontinuity. |
-| Continuous playback and memory leak testing | 🟡 | Soak harness plus a 45-minute run. The 24-hour run is outstanding. |
+| Continuous playback and memory leak testing | 🟡 | Soak harness plus a 21.5-minute run (memory flat after warm-up). The 24-hour run is outstanding. |
 | Local processing only | ✅ | |
 | Preserves authentication and permissions | ✅ | The extension never touches credentials and makes no requests of its own. |
 | No external transmission of footage | ✅ | |
