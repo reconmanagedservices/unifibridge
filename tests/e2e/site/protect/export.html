@@ -1,0 +1,9 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>UniFi Protect (mock) - Export</title></head><body>
+<div id="status"></div>
+<video id="v" muted autoplay playsinline width="320" height="180" src="/fixtures/export-hvc1-640x360.mp4"></video>
+<script>
+  window.pageErrors = 0;
+  document.getElementById('v').addEventListener('error', () => window.pageErrors++);
+</script>
+</body></html>

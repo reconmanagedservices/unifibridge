@@ -1,0 +1,98 @@
+{
+  "type": "object",
+  "properties": {
+    "allowedOrigins": {
+      "title": "Authorized UniFi Protect origins",
+      "description": "Origins (e.g. https://192.168.1.1, https://nvr.example.com) where the bridge may activate. https://unifi.ui.com is always included unless restrictToAllowedOrigins is true.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "restrictToAllowedOrigins": {
+      "title": "Restrict to managed origins",
+      "description": "If true, users cannot authorize additional origins and only allowedOrigins are used.",
+      "type": "boolean"
+    },
+    "defaults": {
+      "title": "Managed default settings",
+      "description": "Default values for settings. Users may change them unless listed in 'locked'.",
+      "id": "PvbSettings",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "autoDetect": {
+          "type": "boolean"
+        },
+        "preferHardware": {
+          "type": "boolean"
+        },
+        "softwareFallback": {
+          "type": "boolean"
+        },
+        "correctCapabilityChecks": {
+          "type": "boolean"
+        },
+        "progressiveRescue": {
+          "type": "boolean"
+        },
+        "performanceProfile": {
+          "type": "string",
+          "enum": [
+            "automatic",
+            "maximum-quality",
+            "balanced",
+            "performance",
+            "security-workstation",
+            "custom"
+          ]
+        },
+        "maxResolution": {
+          "type": "string",
+          "enum": [
+            "automatic",
+            "2160p",
+            "1440p",
+            "1080p",
+            "720p",
+            "480p"
+          ]
+        },
+        "maxConcurrentDecoders": {
+          "type": "integer"
+        },
+        "bitrateScale": {
+          "type": "number"
+        },
+        "backgroundPlayback": {
+          "type": "boolean"
+        },
+        "debugLogging": {
+          "type": "boolean"
+        }
+      }
+    },
+    "sites": {
+      "title": "Per-site managed settings",
+      "description": "Map of origin to settings overrides.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "PvbSettings"
+      }
+    },
+    "locked": {
+      "title": "Locked settings",
+      "description": "Setting names users may not change.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "disableDiagnosticsExport": {
+      "title": "Disable diagnostic report export",
+      "type": "boolean"
+    }
+  }
+}

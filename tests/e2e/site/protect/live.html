@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>UniFi Protect (mock)</title>
+<style>body{font-family:sans-serif;background:#111;color:#eee} video{width:320px;height:180px;background:#000;margin:4px} .far{margin-top:3000px}</style>
+</head><body>
+<div id="status"></div>
+<div id="tiles"></div>
+<div id="far" class="far"></div>
+<script src="/site/mock-player.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const cams = Number(q.get('cams') || 1);
+  const offscreen = Number(q.get('offscreen') || 0);
+  window.tiles = [];
+  for (let i = 0; i < cams; i++) {
+    const parent = i >= cams - offscreen ? document.getElementById('far') : document.getElementById('tiles');
+    tiles.push(MockProtect.liveTile(parent, '/fixtures/live-hvc1-640x360.mp4?pace=' + (q.get('pace') || 4)));
+  }
+</script></body></html>

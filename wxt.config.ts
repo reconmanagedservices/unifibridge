@@ -10,7 +10,7 @@ export default defineConfig({
   srcDir: 'src',
   entrypointsDir: 'entrypoints',
   publicDir: 'src/public',
-  outDir: '.output',
+  outDir: process.env.PVB_OUT_DIR ?? '.output',
   modules: ['@wxt-dev/module-react'],
   manifestVersion: 3,
   manifest: ({ browser }) => ({

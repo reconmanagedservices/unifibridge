@@ -18,11 +18,13 @@
     "fixtures": "bash scripts/make-fixtures.sh",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test --trace off",
-    "postinstall": "wxt prepare"
+    "test:e2e": "npm run build:e2e && playwright test --trace off",
+    "postinstall": "wxt prepare",
+    "build:e2e": "PVB_ENTERPRISE=1 PVB_OUT_DIR=.output-e2e wxt build"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@wxt-dev/module-react": "^1.2.2",

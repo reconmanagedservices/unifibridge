@@ -5,8 +5,19 @@
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
     "jsx": "react-jsx",
-    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
-    "types": ["vitest/globals"]
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable",
+      "WebWorker"
+    ]
   },
-  "include": ["src", "tests", "wxt.config.ts", "vitest.config.ts", "playwright.config.ts"]
+  "include": [
+    ".wxt/wxt.d.ts",
+    "src",
+    "tests",
+    "wxt.config.ts",
+    "vitest.config.ts",
+    "playwright.config.ts"
+  ]
 }

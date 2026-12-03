@@ -355,7 +355,7 @@ export function parseMoof(b: Uint8Array, moof: BoxHeader, init: InitSegmentInfo)
 export type StreamEvent =
   | { type: 'init'; info: InitSegmentInfo; raw: Uint8Array }
   | { type: 'fragment'; fragment: Fragment; raw: Uint8Array }
-  | { type: 'other'; boxType: string };
+  | { type: 'other'; boxType: string; raw: Uint8Array };
 
 /**
  * Incremental fMP4 parser for MSE byte streams: accepts arbitrarily chunked
@@ -383,6 +383,13 @@ export class Fmp4StreamParser {
     return this.pending.length;
   }
 
+  /** Remove and return bytes of any incomplete trailing box. */
+  takePending(): Uint8Array {
+    const p = this.pending.slice();
+    this.pending = new Uint8Array(0);
+    return p;
+  }
+
   push(chunk: Uint8Array): StreamEvent[] {
     const buf = this.pending.length ? concatBytes([this.pending, chunk]) : chunk.slice();
     const events: StreamEvent[] = [];
@@ -404,7 +411,7 @@ export class Fmp4StreamParser {
         events.push({ type: 'fragment', fragment: frag, raw: buf.subarray(o, m.end) });
         o = m.end;
       } else {
-        events.push({ type: 'other', boxType: h.type });
+        events.push({ type: 'other', boxType: h.type, raw: buf.subarray(o, h.end) });
         o = h.end;
       }
     }
