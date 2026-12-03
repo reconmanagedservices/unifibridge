@@ -17,7 +17,7 @@ export interface ProtectDetection {
 const PATH_RE = /\/(protect|unifi-protect)(\/|$)/i;
 
 /** Protect's error text for unsupported Enhanced Encoding (community reports). */
-export const ENHANCED_ENCODING_ERROR_RE = /doesn.?t support enhanced encoding|enhanced encoding is not supported/i;
+export const ENHANCED_ENCODING_ERROR_RE = /doesn.?t support enhanced encoding|enhanced encoding is not supported|browser cannot play this video/i;
 
 export function classifyAccess(hostname: string): ProtectDetection['access'] {
   if (hostname === 'unifi.ui.com') return 'unifi.ui.com';

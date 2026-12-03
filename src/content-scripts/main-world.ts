@@ -5,6 +5,7 @@ import { EngineClient } from '../protect/player-integration/engine-client';
 import { type BridgeConfig, type BridgeHost, getNatives, installMseBridge } from '../protect/player-integration/mse-bridge';
 import { installProgressiveRescue } from '../protect/player-integration/progressive-rescue';
 import { type ProtectDetection, detectProtect, watchEnhancedEncodingError } from '../protect/detection/protect-detection';
+import { installTransportTrace } from '../protect/detection/transport-trace';
 import {
   ENGINE_PORTS_MESSAGE,
   PAGE_EVENTS,
@@ -151,6 +152,8 @@ export function startBridgeMain(opts: MainWorldOptions = {}) {
 
   const bridge = installMseBridge(host);
   installProgressiveRescue(host, () => ({ maxBytes: 512 * 1024 * 1024 }));
+  // Installed last so it sees what the page asked and what it was answered.
+  installTransportTrace((msg) => addLog('info', msg));
 
   // ---- configuration from the isolated content script ----------------------
   document.addEventListener(PAGE_EVENTS.config, (e) => {

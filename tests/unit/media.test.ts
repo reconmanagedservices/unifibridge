@@ -167,3 +167,21 @@ describe('fMP4 muxer', () => {
     expect(a.map((s) => s.pts)).toEqual(audioSamples.map((s) => s.pts));
   });
 });
+
+describe('transport trace', async () => {
+  const { sdpVideoCodecs } = await import('../../src/protect/detection/transport-trace');
+  it('extracts video codec names from SDP, ignoring audio and repair codecs', () => {
+    const sdp = [
+      'v=0',
+      'm=audio 9 UDP/TLS/RTP/SAVPF 111',
+      'a=rtpmap:111 opus/48000/2',
+      'm=video 9 UDP/TLS/RTP/SAVPF 96 97 98',
+      'a=rtpmap:96 H265/90000',
+      'a=rtpmap:97 rtx/90000',
+      'a=rtpmap:98 H264/90000',
+      '',
+    ].join('\r\n');
+    expect(sdpVideoCodecs(sdp)).toEqual(['H265', 'H264']);
+    expect(sdpVideoCodecs('v=0\r\nm=audio 9 RTP 0\r\na=rtpmap:0 PCMU/8000\r\n')).toEqual([]);
+  });
+});

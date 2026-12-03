@@ -129,7 +129,13 @@ test.describe('with the extension', () => {
     expect((await videoHealth(page, 'video', 3)).frames).toBe(0);
     // Decoding ran in the extension-origin engine frame (granted via the
     // background), not the in-page fallback.
-    expect((JSON.parse(statuses.at(-1)!) as { engine: string }).engine).toBe('extension-frame');
+    const last = JSON.parse(statuses.at(-1)!) as { engine: string; log: { msg: string }[] };
+    expect(last.engine).toBe('extension-frame');
+    // The transport trace records how the page delivered video, and the
+    // capability answer the page actually received.
+    const msgs = last.log.map((l) => l.msg);
+    expect(msgs).toContainEqual(expect.stringMatching(/^page created an MSE SourceBuffer: video\/mp4; codecs="hvc1/));
+    expect(msgs).toContainEqual(expect.stringMatching(/^page asked MediaSource\.isTypeSupported\(".*hvc1.*"\) → true$/));
   });
 
   test('stays inactive on unauthorized origins and non-Protect pages', async ({ context, background }) => {
