@@ -41,6 +41,7 @@ const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export const MAX_APPEND_BYTES = 64 * 1024 * 1024;
+export const SAMPLE_URL_RE = /^(chrome|moz|ms-browser)-extension:\/\/[a-zA-Z0-9-]+\/samples\/[\w-]+\.mp4$/;
 
 export function validatePrefs(v: unknown): EnginePrefs | null {
   if (!isObj(v)) return null;
@@ -76,7 +77,9 @@ export function validateRequest(v: unknown): EngineRequest | null {
       return { t: 'suspend', id: v.id, suspended: v.suspended };
     case 'probe':
       if (!isInt(v.seq)) return null;
-      if (v.sampleUrl !== undefined && (typeof v.sampleUrl !== 'string' || v.sampleUrl.length > 2048)) return null;
+      // Only the extension's own bundled samples: the engine must never be a
+      // way to make requests to arbitrary URLs.
+      if (v.sampleUrl !== undefined && (typeof v.sampleUrl !== 'string' || !SAMPLE_URL_RE.test(v.sampleUrl))) return null;
       return { t: 'probe', seq: v.seq, sampleUrl: v.sampleUrl as string | undefined };
     case 'stats':
       if (!isInt(v.seq)) return null;

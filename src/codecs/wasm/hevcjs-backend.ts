@@ -69,6 +69,7 @@ async function newDecoder(mod: WebAssembly.Module): Promise<HEVCDecoder> {
 
 const START_CODE = new Uint8Array([0, 0, 0, 1]);
 
+
 function toAnnexB(nals: readonly Uint8Array[]): Uint8Array {
   let n = 0;
   for (const u of nals) n += 4 + u.length;
@@ -198,16 +199,22 @@ export class HevcJsBackend implements VideoDecoderBackend {
     return frames.map((f) => new HevcJsPicture(frameToI420(f, this.pending.shift() ?? 0)));
   }
 
-  async decode(samples: readonly Sample[]): Promise<DecodedPicture[]> {
+  async decode(samples: readonly Sample[], lowLatency = false): Promise<DecodedPicture[]> {
     const dec = await this.decoder();
     const ls = this.track.hevc!.lengthSize;
     const out: DecodedPicture[] = [];
     for (const s of samples) {
       const nals = splitLengthPrefixed(s.data, ls);
-      dec.feed(toAnnexB(this.needParams ? [...this.track.hevc!.parameterSets, ...nals] : nals));
+      if (this.needParams) nals.unshift(...this.track.hevc!.parameterSets);
+      dec.feed(toAnnexB(nals));
       this.needParams = false;
       this.insertPts(s.pts);
-      out.push(...this.collect(dec.drain()));
+      // hevc.js's drain() holds the current picture until the next one is
+      // decoded (one frame of latency, carried across MSE appends). Without
+      // reordering (lowLatency: no composition offsets) every decoded picture
+      // is output-ready, and its flush() only bumps pending output: reference
+      // pictures stay, so decoding simply continues.
+      out.push(...this.collect(lowLatency ? dec.flush() : dec.drain()));
     }
     return out;
   }

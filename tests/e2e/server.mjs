@@ -21,6 +21,8 @@ createServer((req, res) => {
     const url = new URL(req.url, `http://localhost:${PORT}`);
     let file;
     if (url.pathname.startsWith('/fixtures/')) file = safeJoin(join(ROOT, 'fixtures'), url.pathname.slice(10));
+    // Benchmark clips (npm run bench:clips); not committed.
+    else if (url.pathname.startsWith('/bench/')) file = safeJoin(join(ROOT, '.cache/bench'), url.pathname.slice(7));
     else if (url.pathname.startsWith('/site/')) file = safeJoin(join(HERE, 'site'), url.pathname.slice(6));
     else if (url.pathname.startsWith('/protect/') || url.pathname.startsWith('/plain/'))
       file = safeJoin(join(HERE, 'site'), url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname);
@@ -31,7 +33,8 @@ createServer((req, res) => {
     const size = statSync(file).size;
     res.setHeader('content-type', TYPES[extname(file)] || 'application/octet-stream');
     res.setHeader('cache-control', 'no-store');
-    const pace = Number(url.searchParams.get('pace') || 0);
+    // Only media is paced; pages that carry ?pace= pass it on to their fetches.
+    const pace = extname(file) === '.mp4' ? Number(url.searchParams.get('pace') || 0) : 0;
     if (!pace) {
       res.setHeader('content-length', size);
       createReadStream(file).pipe(res);

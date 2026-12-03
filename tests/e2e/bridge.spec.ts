@@ -141,6 +141,23 @@ test.describe('with the extension', () => {
     await expect(page.locator('#status')).toContainText("doesn't support Enhanced encoding");
   });
 
+  test('other sites cannot embed the engine frame to obtain decoder ports', async ({ context, background, extensionId }) => {
+    await authorize(background, [ORIGIN]);
+    const page = await context.newPage();
+    await page.goto('http://127.0.0.1:4173/plain/'); // not authorized
+    const got = await page.evaluate(async (id) => {
+      const hex = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+      let ports = 0;
+      window.addEventListener('message', (e) => (ports += e.ports.length));
+      const f = document.createElement('iframe');
+      f.src = `chrome-extension://${id}/engine-host.html#token=${hex()}&grant=${hex()}&workers=2`;
+      document.body.append(f);
+      await new Promise((r) => setTimeout(r, 3000));
+      return ports;
+    }, extensionId);
+    expect(got).toBe(0);
+  });
+
   test('disabling the extension restores native behaviour', async ({ context, background }) => {
     await authorize(background, [ORIGIN], { enabled: false }, 0);
     const page = await context.newPage();

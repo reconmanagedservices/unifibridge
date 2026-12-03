@@ -6,6 +6,7 @@ window.MockProtect = {
   HEVC: 'video/mp4; codecs="hvc1.1.6.L90.90"',
   HEVC_AV: 'video/mp4; codecs="hvc1.1.6.L90.90, mp4a.40.2"',
   errors: [],
+  loop: new URLSearchParams(location.search).has('loop'),
   supported(mime) {
     return MediaSource.isTypeSupported(mime || this.HEVC);
   },
@@ -41,13 +42,34 @@ window.MockProtect = {
     };
     sb.addEventListener('updateend', pump);
     sb.addEventListener('error', () => this.errors.push('sourcebuffer error'));
-    const res = await fetch(url);
-    const reader = res.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      queue.push(value);
-      pump();
+    // `loop` (soak tests): replay the clip forever as one continuous live
+    // timeline, trimming old media the way a live player bounds its buffer.
+    for (let pass = 0; ; pass++) {
+      if (pass > 0) {
+        await new Promise((r) => {
+          const t = setInterval(() => {
+            if (!queue.length && !sb.updating) {
+              clearInterval(t);
+              r();
+            }
+          }, 20);
+        });
+        const end = sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1) : 0;
+        sb.timestampOffset = end;
+        if (v.currentTime > 15) {
+          sb.remove(0, v.currentTime - 10);
+          await new Promise((r) => sb.addEventListener('updateend', r, { once: true }));
+        }
+      }
+      const res = await fetch(url);
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        queue.push(value);
+        pump();
+      }
+      if (!this.loop) break;
     }
     await new Promise((r) => {
       const t = setInterval(() => {

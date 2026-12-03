@@ -26,6 +26,7 @@ describe('engine protocol validation', () => {
     expect(validateRequest({ t: 'open', id: 1, mime: 'video/mp4', prefs })).toEqual({ t: 'open', id: 1, mime: 'video/mp4', prefs });
     expect(validateRequest({ t: 'append', id: 1, seq: 0, data: new ArrayBuffer(8) })?.t).toBe('append');
     expect(validateRequest({ t: 'suspend', id: 3, suspended: true })).toEqual({ t: 'suspend', id: 3, suspended: true });
+    expect(validateRequest({ t: 'probe', seq: 1, sampleUrl: 'chrome-extension://abcdef/samples/compat-hevc-320x180.mp4' })?.t).toBe('probe');
   });
 
   it.each([
@@ -43,6 +44,9 @@ describe('engine protocol validation', () => {
     { t: 'append', id: 1, seq: -1, data: new ArrayBuffer(1) },
     { t: 'suspend', id: 1, suspended: 'yes' },
     { t: 'probe', seq: 0, sampleUrl: 'x'.repeat(5000) },
+    { t: 'probe', seq: 0, sampleUrl: 'https://nvr.example.com/proxy/protect/api/cameras' },
+    { t: 'probe', seq: 0, sampleUrl: 'chrome-extension://abc/../secret.mp4' },
+    { t: 'probe', seq: 0, sampleUrl: 'chrome-extension://abc/samples/x.mp4?u=https://evil' },
   ])('rejects malformed request %#', (req) => {
     expect(validateRequest(req)).toBeNull();
   });

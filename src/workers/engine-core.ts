@@ -75,7 +75,10 @@ export class EngineCore {
     if (msg.t === 'probe') {
       void (async () => {
         let sampleBytes: Uint8Array | undefined;
-        if (msg.sampleUrl) {
+        // validateRequest already limits sampleUrl to bundled samples; in the
+        // extension's own workers also require our own origin.
+        const sameOrigin = !/-extension:$/.test(self.location.protocol) || new URL(msg.sampleUrl ?? '', self.location.href).origin === self.location.origin;
+        if (msg.sampleUrl && sameOrigin) {
           try {
             sampleBytes = new Uint8Array(await (await fetch(msg.sampleUrl)).arrayBuffer());
           } catch {

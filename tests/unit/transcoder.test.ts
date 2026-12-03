@@ -196,6 +196,19 @@ describe.each(SOFTWARE_DECODERS)('Transcoder with the $name software decoder', (
     expect(log.pics).toHaveLength(120);
   });
 
+  it('outputs each I/P picture with its own sample (no frame held across appends)', async () => {
+    preloadWasmModule(new WebAssembly.Module(publicFile('wasm/libde265-simd.wasm')));
+    const ev = new Fmp4StreamParser().push(fixture('live-hvc1-640x360.mp4'));
+    const init = ev.find((e) => e.type === 'init');
+    const track = init?.type === 'init' ? init.info.tracks[0]! : undefined!;
+    const dec = await factory(track, { preferHardware: false, exclude: [] });
+    const counts: number[] = [];
+    for (const e of ev.slice(0, 40)) if (e.type === 'fragment') counts.push((await dec.decode(e.fragment.samples, true)).length);
+    dec.close();
+    expect(counts.length).toBeGreaterThan(20);
+    expect(new Set(counts)).toEqual(new Set([1]));
+  });
+
   it('gives reordered (B-frame) pictures their own presentation timestamps', async () => {
     const pics: [number, string][] = [];
     const log = { keys: [] as number[], pics: [] as string[] };

@@ -52,12 +52,18 @@ export async function startBridgeIsolated() {
   });
 
   // ---- engine frame ----------------------------------------------------------
+  // engine-host.html is web-accessible (Protect can live on any origin), so
+  // the frame only hands out ports after redeeming a single-use grant that
+  // this script registered with the background for this page's origin.
   let frame: HTMLIFrameElement | null = null;
-  document.addEventListener(PAGE_EVENTS.needEngine, () => {
+  document.addEventListener(PAGE_EVENTS.needEngine, async () => {
     if (frame?.isConnected) frame.remove(); // re-request: hand out fresh ports
+    const grant = randomToken();
+    const r = (await browser.runtime.sendMessage({ type: 'engine-grant', grant }).catch(() => null)) as { ok?: boolean } | null;
+    if (!r?.ok) return; // MAIN world falls back to the in-page engine after its timeout
     const workers = autoWorkerCount();
     frame = document.createElement('iframe');
-    frame.src = `${browser.runtime.getURL('/engine-host.html')}#token=${token}&workers=${workers}`;
+    frame.src = `${browser.runtime.getURL('/engine-host.html')}#token=${token}&grant=${grant}&workers=${workers}`;
     frame.setAttribute('aria-hidden', 'true');
     frame.tabIndex = -1;
     frame.style.cssText =

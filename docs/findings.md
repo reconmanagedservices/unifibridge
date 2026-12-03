@@ -1,0 +1,111 @@
+# Findings: proof of concept and validation status
+
+This report answers user story §17: the transport review, the decoder evaluation, the standalone proof of concept, the demonstration without native HEVC, integration with the player, and the findings, limitations and benchmarks.
+
+> **Most important limitation:** no real UniFi Protect console was available during development. Everything below was verified against a mock player built from public information about Protect's transport (§1), in a Chromium build with no native HEVC support. That was enough to prove the decoding and integration approach. Before anyone calls this production-ready, it must still be confirmed on real Protect installations (§6).
+
+## 1. Protect media transport: what is known
+
+Sources: the open-source `unifi-protect` client library (v5.7.2; `src/livestream/session.ts`, `src/transport/media-endpoint.ts`), Ubiquiti community threads and help articles. Research was done in December 2026.
+
+| Aspect | Finding | Confidence |
+|---|---|---|
+| Live view transport | An authenticated `GET /proxy/protect/api/ws/livestream` returns a WebSocket URL through the UniFi OS proxy, with an optional direct media-server URL. Its parameters include `type=fmp4`, `camera`, `channel`, `fragmentDurationMillis` and `progressive`. The stream is **fragmented MP4** (init segment, then moof/mdat), framed with a 4-byte header. | High: the library reverse-engineered this from the web UI |
+| Web UI playback | Fed into **MSE** (`MediaSource` / `SourceBuffer`) | Likely: implied by the fMP4 framing and by how the library was built; not confirmed from Ubiquiti sources |
+| Codec with Enhanced Encoding | HEVC in fMP4 (`hvc1`/`hev1`). Older library versions report the codec string `hev,mp4`. | High |
+| Recorded playback / timeline | The `/proxy/protect/api/video/export` MP4 is documented and used by third-party clients. How the web UI's timeline scrubbing is transported (WebSocket fMP4 vs export) is unknown. | Unverified |
+| Compatibility detection | Community reports say Protect autoplays a hidden HEVC video to detect support. A false negative occurs, for example, when macOS Low Power Mode blocks autoplay. Exact error text: "Unable to Stream — Your browser doesn't support Enhanced encoding. Please use mobile app or change Encoding settings." | Medium |
+| Server-side fallback | None found. The error tells users to switch encoding or use the mobile app. | Medium |
+| Remote access (unifi.ui.com) | Uses WebRTC/STUN for connectivity. Whether media then flows through MSE (fMP4) or a WebRTC media track is unverified. | Unverified |
+
+**Design consequence:** the bridge intercepts at the **MSE boundary** (every HEVC `SourceBuffer`) rather than at the WebSocket or any Protect endpoint. That makes it independent of the transport and of Protect's private APIs, and keeps the Protect player, timeline and controls intact. Progressive MP4 playback, such as the hidden probe video or an export opened in the browser, is handled separately by *progressive rescue*.
+
+## 2. Decoder evaluation
+
+See [`decoder-evaluation.md`](decoder-evaluation.md). In summary:
+
+- **hevc.js** (MIT) is the primary software decoder: bit-exact on our fixtures and about 1.8× faster.
+- **libde265** (LGPL, built from pinned source) is an independent fallback.
+- **WebCodecs** is preferred whenever a verified probe shows platform or hardware HEVC decoding works.
+
+ffmpeg.wasm, libav.js and h265web.js were rejected over size, API fit or licensing.
+
+## 3. Standalone proof of concept
+
+| Claim | Evidence |
+|---|---|
+| WASM decoders produce correct pictures | `tests/unit/libde265-wasm.test.ts`: frame-by-frame MD5 equality with ffmpeg for I/P, B-frame, Main 10 and low-latency modes. `tests/unit/transcoder.test.ts`: bit-exact pictures reach the encoder for **both** decoders. |
+| Timestamps survive transcoding | Every output video sample keeps its input PTS, duration and sync flag. B-frame streams map the reordered output to the correct PTS. Audio samples are byte-identical. |
+| Container handling | Fragmented and progressive MP4, hvc1 and hev1 (in-band parameter sets), arbitrary chunking of appends, malformed-input rejection. |
+| Live latency | Each I/P picture is output for the sample that carried it, with no frame held across appends (tested for both decoders). |
+
+## 4. Demonstration without native HEVC
+
+`tests/e2e/bridge.spec.ts` runs in Chromium 158 where `MediaSource.isTypeSupported('video/mp4; codecs="hvc1…"')` is **false**. The first test asserts this precondition.
+
+| Scenario | Without extension | With extension |
+|---|---|---|
+| Live HEVC feed in an MSE player | "doesn't support Enhanced encoding" error | Plays in the page's own `<video>`: real decoded content (luminance and colour checks against the test pattern), 640×360, original 4 s timeline |
+| Recording with AAC audio | Error | Duration correct (4.0 s), seeking to 2.5 s continues playback, audio decoded by the browser |
+| Progressive HEVC MP4 (export or probe) | `MEDIA_ERR_SRC_NOT_SUPPORTED` | Plays; the page sees no error |
+| 4 cameras, one off-screen | Error | 3 visible tiles play; the off-screen tile is suspended (decoder released) |
+| Unauthorized origin or non-Protect page | n/a | Not active: no script on unauthorized origins, no patching on non-Protect pages |
+| Extension disabled | n/a | Native behaviour fully restored |
+| Foreign site embedding the engine frame | n/a | Receives no engine ports |
+| Diagnostics compatibility test | n/a | Reports "Supported" based on actually decoded and encoded frames |
+| Popup and diagnostics metrics | n/a | Live per-stream decoder, resolution, FPS and dropped-frame figures |
+
+Performance and soak results are in [`benchmarks.md`](benchmarks.md):
+
+- 1080p30 plays at 30 fps.
+- First frame in 0.5–1.2 s.
+- 4 × 720p plays at about 24 fps on a 4-vCPU 2.1 GHz machine.
+- Memory stays bounded over a 45-minute, 4-camera soak.
+
+## 5. Acceptance criteria (§15) status
+
+✅ verified here · 🟡 implemented, but not verifiable here or only partly met · ❌ not done
+
+| Criterion | Status | Notes |
+|---|---|---|
+| Installable in Chrome, Firefox, Edge | 🟡 | Chrome: loaded and tested. Edge: the build is produced (same Chromium engine) but was not installed. Firefox: the MV3 build is produced (min version 130) but no Firefox was available, and the AMO linter was not run. |
+| Shared codebase, browser-specific builds | ✅ | WXT: `build:chrome`, `build:edge`, `build:firefox`; CI packages all three. |
+| Authorized local and remote Protect access | 🟡 | Local consoles via per-origin runtime grants or policy; `unifi.ui.com` by default. The remote media path (WebRTC?) is unverified. |
+| Detects Enhanced Encoding automatically | 🟡 | Detects HEVC SourceBuffers and progressive HEVC on Protect-like pages. Real Protect versions are unverified. |
+| Corrects false incompatibility | 🟡 | Capability checks (`isTypeSupported`, `canPlayType`, `decodingInfo`) report HEVC as playable whenever the bridge, or a verified WebCodecs decoder, can play it. The autoplay-blocked probe case (macOS Low Power Mode) is not specifically handled. |
+| Actual software decoding without native HEVC | ✅ | hevc.js and libde265 WASM, verified bit-exact. |
+| Live feeds | ✅ (mock) | |
+| Historical recordings and events | 🟡 | MSE recordings and progressive files work in the mock. The real Protect timeline transport is unverified. |
+| Timeline navigation and controls preserved | ✅ (mock) | Protect's own `<video>` element is kept; seeking is tested. |
+| Audio and fullscreen | ✅ / 🟡 | Audio passes through untouched (tested). Fullscreen uses the native element and was not explicitly tested. |
+| No camera encoding changes | ✅ | |
+| Prefers hardware acceleration | 🟡 | WebCodecs first when verified, and H.264 encoding uses the browser (hardware where available). No HEVC hardware was available to test with. |
+| Adaptive multi-camera | 🟡 | Visibility suspension, decoder slots, worker pool and performance profiles. Measured on 4 tiles; 9, 16 and 32 not measured. |
+| Recovers from decoder failures and network interruptions | ✅ (unit) | Decoder fallback; key-frame resync after seek, suspend or discontinuity. |
+| Continuous playback and memory leak testing | 🟡 | Soak harness plus a 45-minute run. The 24-hour run is outstanding. |
+| Local processing only | ✅ | |
+| Preserves authentication and permissions | ✅ | The extension never touches credentials and makes no requests of its own. |
+| No external transmission of footage | ✅ | |
+| Restricted, explicitly authorized permissions | ✅ | Runtime per-origin registration; no static content scripts (tested). |
+| Terminates when authorization expires | ✅ | No independent session, cache or request capability. |
+| Compatibility diagnostics | ✅ | |
+| Per-site settings | ✅ | |
+| Enterprise-managed configuration | ✅ / 🟡 | Schema accepted by Chromium. Policy precedence and locks are unit-tested. Delivery through real GPO, Intune or `policies.json` was not exercised. |
+| User and developer documentation | ✅ | `README.md`, `docs/` |
+| Dependency, security, licensing reviews | 🟡 | Documented in [`security.md`](security.md) and [`licensing.md`](licensing.md). `npm audit` runs in CI. HEVC patent counsel review and an external penetration test are pending. |
+| §6.9 export conversion to H.264 MP4 (optional) | ❌ | Not built. Exports opened in the browser play through progressive rescue, but there is no "save as H.264 MP4" tool with progress and cancel. The transcoder and muxer can support one. |
+
+## 6. Required validation on real Protect installations (next steps)
+
+These need a real console, ideally on several Protect versions:
+
+1. **Transport check.** Open a camera with Enhanced Encoding on Linux Chrome or Firefox. Then check:
+   - The popup shows "Bridging 1".
+   - The diagnostics log shows `bridging video/mp4; codecs="hvc1…"`, or `hev1`.
+   - If nothing is bridged, Protect is not using MSE for that view. Diagnostics reports "Protect still showed an Enhanced Encoding error", and a version adapter is needed.
+2. **Timeline and recordings.** Scrub, jump between events, use 2×/4× playback and play a clip from the event list. Check for gaps and frozen frames, and watch the diagnostics' dropped-frame counts.
+3. **Remote access** through `unifi.ui.com` from outside the LAN. Determine whether media arrives via MSE or WebRTC. WebRTC HEVC is out of scope for this MSE bridge and would need a different approach.
+4. **Multi-camera grids** at 4, 9 and 16 tiles on the reference hardware. Tune the Balanced, Performance and Security Workstation profiles from the measured results.
+5. **24-hour soak** on a real live view: `PVB_SOAK_MIN=1440`, run against a real console with the same sampling.
+6. **Firefox and Edge.** Install the built packages and repeat checks 1–4. Run Mozilla's add-on linter before AMO submission.
+7. **Hardware HEVC machines** (Windows with HEVC Video Extensions, macOS). Confirm the bridge stays inactive when native playback works, and that the verified WebCodecs path is used when MSE support is missing.

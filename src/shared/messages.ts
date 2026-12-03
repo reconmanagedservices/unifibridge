@@ -86,7 +86,18 @@ export type RuntimeMessage =
   | { type: 'page-status'; status: PageStatus }
   | { type: 'get-tab-status'; tabId: number }
   | { type: 'sync-registrations' }
-  | { type: 'capability-updated'; report: CapabilityReport };
+  | { type: 'capability-updated'; report: CapabilityReport }
+  /** Content script → background: allow one engine frame for this frame's origin. */
+  | { type: 'engine-grant'; grant: string }
+  /** Engine host page → background: redeem a grant (once) for the page origin. */
+  | { type: 'claim-engine-grant'; grant: string };
+
+export interface EngineGrantResponse {
+  /** Origin that may receive engine ports, or null if the grant is invalid. */
+  origin: string | null;
+}
+
+export const GRANT_RE = /^[a-f0-9]{32}$/;
 
 export interface TabStatusResponse {
   status: PageStatus | null;
