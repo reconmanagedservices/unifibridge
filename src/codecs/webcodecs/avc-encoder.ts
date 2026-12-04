@@ -6,6 +6,11 @@ import { avcCandidates } from '../detection/codec-strings';
 import { outputSize } from '../transcoding/transcoder';
 import type { DecodedPicture, EncodedSample, EncoderFactory, VideoEncoderBackend } from '../transcoding/types';
 
+/** Frames an encoder may hold before we force a flush. */
+const MAX_HELD_FRAMES = 90;
+/** Upper bound on waiting for one segment's chunks. */
+const MAX_COLLECT_WAIT_MS = 500;
+
 export function defaultBitrate(width: number, height: number, fps: number): number {
   // ~0.12 bits per pixel: visually transparent for surveillance content at
   // the bridge's re-encode stage, bounded to sane limits.
@@ -54,6 +59,10 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
   private done: EncodedSample[] = [];
   private pending = 0;
   private error: Error | null = null;
+  /** Count of chunks output so far, and a smoothed gap between outputs. */
+  private outputs = 0;
+  private lastOutputAt = 0;
+  private outputGapMs = 0;
   private usToTicks = new Map<number, number>();
   avcC: Uint8Array | undefined;
   configVersion = 0;
@@ -80,6 +89,13 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
         this.usToTicks.delete(chunk.timestamp);
         this.done.push({ ptsTicks: ticks, key: chunk.type === 'key', data });
         this.pending = Math.max(0, this.pending - 1);
+        const now = performance.now();
+        if (this.lastOutputAt) {
+          const gap = now - this.lastOutputAt;
+          this.outputGapMs = this.outputGapMs ? this.outputGapMs * 0.9 + gap * 0.1 : gap;
+        }
+        this.lastOutputAt = now;
+        this.outputs++;
       },
       error: (e) => {
         this.error = e instanceof Error ? e : new Error(String(e));
@@ -142,19 +158,38 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
     }
   }
 
+  /**
+   * Return the chunks encoded so far.
+   *
+   * Some encoders emit one chunk per frame straight away (Chromium's), but
+   * others hold a few frames until more input arrives (Firefox on Windows).
+   * Flushing after every segment to force those out is slow (each flush
+   * drains and restarts the encoder) and hurts quality, so instead: wait
+   * while chunks are still arriving, stop once the encoder goes quiet, and
+   * let any frames it keeps come out with a later segment. Only `flush`
+   * (end of stream) forces everything out.
+   */
   async collect(flush = false): Promise<EncodedSample[]> {
     if (flush) {
       await this.encoder.flush();
+      this.pending = 0;
+    } else if (this.pending > MAX_HELD_FRAMES) {
+      // The encoder is not producing output at all: force it.
+      await this.encoder.flush();
+      this.pending = 0;
     } else {
-      // Realtime encoders emit one chunk per frame without needing more input;
-      // wait for them, bounded so a stalled encoder cannot block the stream.
       const t0 = performance.now();
-      while (this.pending > 0 && !this.error && performance.now() - t0 < 2000) {
+      let seen = this.outputs;
+      let lastChange = t0;
+      while (this.pending > 0 && !this.error) {
         await new Promise((r) => setTimeout(r, 1));
-      }
-      if (this.pending > 0 && !this.error) {
-        await this.encoder.flush();
-        this.pending = 0;
+        const now = performance.now();
+        if (this.outputs !== seen) {
+          seen = this.outputs;
+          lastChange = now;
+        }
+        const idleMs = Math.min(150, Math.max(15, 2 * this.outputGapMs));
+        if (now - lastChange > idleMs || now - t0 > MAX_COLLECT_WAIT_MS) break;
       }
     }
     if (this.error) throw this.error;
