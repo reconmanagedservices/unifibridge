@@ -20,11 +20,13 @@ export interface RescueOptions {
 
 const attempted = new WeakMap<HTMLMediaElement, string>();
 
-function sameOriginOrLocal(url: string): boolean {
+// Any URL the page itself could fetch: the fetch runs in the page's context,
+// so cross-origin files only work where the server allows CORS (Protect's UI
+// assets on unifi.ui.com may come from another host).
+function fetchableUrl(url: string): boolean {
   try {
     const u = new URL(url, location.href);
-    if (u.protocol === 'blob:' || u.protocol === 'data:') return true;
-    return u.origin === location.origin;
+    return ['blob:', 'data:', 'https:', 'http:'].includes(u.protocol);
   } catch {
     return false;
   }
@@ -70,7 +72,7 @@ export function installProgressiveRescue(host: BridgeHost, opts: () => RescueOpt
       if (el.error?.code !== MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) return;
       const src = el.currentSrc || el.src;
       if (!src || isKnownMediaSourceUrl(src)) return;
-      if (!sameOriginOrLocal(src) || attempted.get(el) === src) return;
+      if (!fetchableUrl(src) || attempted.get(el) === src) return;
       if (typeof VideoEncoder === 'undefined') return;
       attempted.set(el, src);
       // Hold the error back while we find out whether we can play it.

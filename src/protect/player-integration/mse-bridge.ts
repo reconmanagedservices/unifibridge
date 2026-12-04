@@ -617,7 +617,7 @@ export function installMseBridge(host: BridgeHost): InstalledBridge {
  * Replace a method while keeping it looking native-ish (name/length) and
  * non-enumerable, like the original.
  */
-function define<T extends object>(target: T, key: string, fn: (...args: never[]) => unknown) {
+export function define<T extends object>(target: T, key: string, fn: (...args: never[]) => unknown) {
   const orig = (target as Record<string, unknown>)[key] as { length?: number } | undefined;
   try {
     Object.defineProperty(fn, 'name', { value: key });

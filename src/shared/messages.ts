@@ -26,6 +26,7 @@ export interface PageConfig {
   progressiveRescue: boolean;
   backgroundPlayback: boolean;
   debug: boolean;
+  experimentalWebRtc: boolean;
   prefs: EnginePrefs;
   /** chrome-extension://id/ or moz-extension://uuid/ */
   extensionBase: string;

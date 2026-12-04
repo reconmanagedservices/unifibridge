@@ -138,6 +138,43 @@ test.describe('with the extension', () => {
     expect(msgs).toContainEqual(expect.stringMatching(/^page asked MediaSource\.isTypeSupported\(".*hvc1.*"\) → true$/));
   });
 
+  test('experimental WebRTC setting: page is told H265 is receivable, codec preferences stay valid', async ({ context, background }) => {
+    const probe = () =>
+      new Promise<{ h265: boolean; prefsOk: boolean }>((resolve) => {
+        const h265 = (RTCRtpReceiver.getCapabilities('video')?.codecs ?? []).some((c) => /h265/i.test(c.mimeType));
+        const pc = new RTCPeerConnection();
+        const t = pc.addTransceiver('video', { direction: 'recvonly' });
+        let prefsOk = true;
+        try {
+          t.setCodecPreferences(RTCRtpReceiver.getCapabilities('video')!.codecs);
+        } catch {
+          prefsOk = false;
+        }
+        pc.close();
+        resolve({ h265, prefsOk });
+      });
+    const native = await (async () => {
+      const page = await context.newPage();
+      await page.goto(`${ORIGIN}/plain/`);
+      const r = await page.evaluate(() => (RTCRtpReceiver.getCapabilities('video')?.codecs ?? []).some((c) => /h265/i.test(c.mimeType)));
+      await page.close();
+      return r;
+    })();
+    test.skip(native, 'this Chromium already receives H265 over WebRTC');
+
+    await authorize(background, [ORIGIN], { experimentalWebRtc: true });
+    const page = await context.newPage();
+    await page.goto(`${ORIGIN}/protect/live.html?pace=6`);
+    await expect.poll(() => page.evaluate(probe), { timeout: 10_000 }).toEqual({ h265: true, prefsOk: true });
+
+    // Off by default.
+    await authorize(background, [ORIGIN]);
+    const page2 = await context.newPage();
+    await page2.goto(`${ORIGIN}/protect/live.html?pace=6`);
+    await page2.waitForTimeout(1500);
+    expect(await page2.evaluate(probe)).toEqual({ h265: false, prefsOk: true });
+  });
+
   test('stays inactive on unauthorized origins and non-Protect pages', async ({ context, background }) => {
     await authorize(background, [ORIGIN]);
     const page = await context.newPage();

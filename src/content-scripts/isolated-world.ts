@@ -24,6 +24,7 @@ export async function startBridgeIsolated() {
       progressiveRescue: s.progressiveRescue,
       backgroundPlayback: pv.backgroundPlayback,
       debug: s.debugLogging,
+      experimentalWebRtc: s.experimentalWebRtc,
       prefs: {
         preferHardware: s.preferHardware,
         softwareFallback: s.softwareFallback,

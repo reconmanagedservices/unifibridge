@@ -34,6 +34,11 @@ const TOGGLES: { key: BoolKey; label: string; help: string }[] = [
   { key: 'progressiveRescue', label: 'Play HEVC files and exports', help: 'Bridge HEVC MP4 files that fail to play natively (exports, compatibility probes).' },
   { key: 'backgroundPlayback', label: 'Background playback', help: 'Keep decoding cameras that are scrolled out of view or in background tabs (Custom profile).' },
   { key: 'debugLogging', label: 'Debug logging', help: 'Verbose logs in the page console and diagnostics.' },
+  {
+    key: 'experimentalWebRtc',
+    label: 'Experimental: WebRTC H.265 (testing only)',
+    help: 'Tell Protect this browser can receive H.265 over WebRTC, to see how newer Protect versions negotiate live view. Video arriving this way is not decoded yet, so expect a black tile instead of an error. Diagnostics log the details.',
+  },
 ];
 
 function SettingsForm({

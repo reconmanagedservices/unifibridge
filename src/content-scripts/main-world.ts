@@ -6,6 +6,7 @@ import { type BridgeConfig, type BridgeHost, getNatives, installMseBridge } from
 import { installProgressiveRescue } from '../protect/player-integration/progressive-rescue';
 import { type ProtectDetection, detectProtect, watchEnhancedEncodingError } from '../protect/detection/protect-detection';
 import { installTransportTrace } from '../protect/detection/transport-trace';
+import { installWebRtcExperiment } from '../protect/player-integration/webrtc-experiment';
 import {
   ENGINE_PORTS_MESSAGE,
   PAGE_EVENTS,
@@ -22,6 +23,7 @@ const DEFAULT_CONFIG: Omit<PageConfig, 'extensionBase' | 'engineToken'> = {
   progressiveRescue: true,
   backgroundPlayback: false,
   debug: false,
+  experimentalWebRtc: false,
   prefs: { preferHardware: true, softwareFallback: true, maxSoftwareDecoders: 0, bitrateScale: 1, maxHeight: 0 },
   bridgeAvailable: null,
 };
@@ -152,6 +154,7 @@ export function startBridgeMain(opts: MainWorldOptions = {}) {
 
   const bridge = installMseBridge(host);
   installProgressiveRescue(host, () => ({ maxBytes: 512 * 1024 * 1024 }));
+  installWebRtcExperiment(() => effective().enabled && effective().experimentalWebRtc && active(), (m) => addLog('info', m));
   // Installed last so it sees what the page asked and what it was answered.
   installTransportTrace((msg) => addLog('info', msg));
 

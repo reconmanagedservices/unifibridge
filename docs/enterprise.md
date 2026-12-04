@@ -40,6 +40,7 @@ The schema is `src/public/managed-schema.json`, referenced from the Chrome and E
 | `bitrateScale` | 0.25–4 |
 | `backgroundPlayback` | boolean |
 | `debugLogging` | boolean |
+| `experimentalWebRtc` | boolean (testing only; leave off) |
 
 **Precedence, from lowest to highest:** built-in defaults < managed `defaults` < user global < managed `sites[origin]` < user per-site. A `locked` key always takes the managed value.
 

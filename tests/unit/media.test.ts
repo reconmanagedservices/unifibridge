@@ -185,3 +185,17 @@ describe('transport trace', async () => {
     expect(sdpVideoCodecs('v=0\r\nm=audio 9 RTP 0\r\na=rtpmap:0 PCMU/8000\r\n')).toEqual([]);
   });
 });
+
+describe('transport trace helpers', async () => {
+  const { sdpSections, findMp4Signature } = await import('../../src/protect/detection/transport-trace');
+  it('lists SDP media sections', () => {
+    expect(sdpSections('v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nm=video 9 RTP 96\r\n')).toEqual(['application', 'video']);
+  });
+  it('finds MP4 boxes behind a small framing header', () => {
+    const b = new Uint8Array(32);
+    b.set([0, 0, 0, 1], 0); // 4-byte frame header
+    b.set([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70], 4); // size + 'ftyp'
+    expect(findMp4Signature(b)).toBe('ftyp at byte 8');
+    expect(findMp4Signature(new Uint8Array([0x30, 0x10, 0, 4, 77, 81, 84, 84]))).toBeNull(); // MQTT CONNECT
+  });
+});

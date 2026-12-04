@@ -38,6 +38,9 @@
         "progressiveRescue": {
           "type": "boolean"
         },
+        "experimentalWebRtc": {
+          "type": "boolean"
+        },
         "performanceProfile": {
           "type": "string",
           "enum": [

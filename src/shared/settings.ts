@@ -31,6 +31,12 @@ export interface Settings {
   bitrateScale: number;
   backgroundPlayback: boolean;
   debugLogging: boolean;
+  /**
+   * Experimental, off by default: tell the page that WebRTC can receive H.265
+   * so newer Protect versions attempt HEVC live view, and log what follows.
+   * Video over a WebRTC media track is not bridged yet.
+   */
+  experimentalWebRtc: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -46,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bitrateScale: 1,
   backgroundPlayback: false,
   debugLogging: false,
+  experimentalWebRtc: false,
 };
 
 export const PROFILE_LABELS: Record<PerformanceProfile, string> = {
