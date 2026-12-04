@@ -87,6 +87,8 @@ async function playInVideo(video: HTMLVideoElement, mime: string, chunks: ArrayB
   return result;
 }
 
+const LATEST_TAB = -1;
+
 function useTabStatus(tabId: number | null) {
   const [status, setStatus] = useState<PageStatus | null>(null);
   useEffect(() => {
@@ -117,7 +119,9 @@ function Check({ label, value, ok }: { label: string; value: string; ok: boolean
 function App() {
   const hash = new URLSearchParams(location.hash.slice(1));
   const firstRun = location.hash.includes('first-run');
-  const tabId = hash.get('tab') ? Number(hash.get('tab')) : null;
+  // Opened from the popup: that tab. Otherwise: the most recently active
+  // Protect tab (LATEST_TAB), so a report always includes the page's streams.
+  const tabId = hash.get('tab') ? Number(hash.get('tab')) : LATEST_TAB;
   const env = environment();
   const { state, policy } = useSettingsState();
   const [cap, setCap] = useState<CapabilityReport | null>(null);
@@ -281,10 +285,14 @@ function App() {
 
       {tabId !== null && (
         <>
-          <h2>Active Protect tab</h2>
+          <h2>{tabId === LATEST_TAB ? 'Most recent Protect tab' : 'Active Protect tab'}</h2>
           <div className="card stack">
             {!page ? (
-              <p className="muted">No status from that tab yet. Make sure the site is authorized and the page has been reloaded.</p>
+              <p className="muted">
+                {tabId === LATEST_TAB
+                  ? 'No Protect tab is reporting. Open Protect on an enabled site (reload it after enabling), then come back here.'
+                  : 'No status from that tab yet. Make sure the site is authorized and the page has been reloaded.'}
+              </p>
             ) : (
               <>
                 <p>
@@ -305,6 +313,7 @@ function App() {
                       <th>Buffer</th>
                       <th>Init</th>
                       <th>Segment</th>
+                      <th>H.264 encoder</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -329,6 +338,17 @@ function App() {
                         <td>{s.video ? `${s.video.bufferedAheadSec}s` : '—'}</td>
                         <td>{s.engine?.decoderInitMs != null ? `${s.engine.decoderInitMs} ms` : '—'}</td>
                         <td>{fmt(s.engine?.avgSegmentMs, 1)} ms</td>
+                        <td className="small">
+                          {s.engine?.encoder
+                            ? `${s.engine.encoder.profile}, ${fmt(s.engine.encoder.latencyMs, 0)} ms, ${s.engine.encoder.heldFrames} held, flush ${s.engine.encoder.flushPolicy}`
+                            : '—'}
+                          {s.engine?.encoderNote && (
+                            <>
+                              <br />
+                              {s.engine.encoderNote}
+                            </>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

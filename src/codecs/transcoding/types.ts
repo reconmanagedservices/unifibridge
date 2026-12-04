@@ -50,9 +50,28 @@ export interface VideoEncoderBackend {
   /** Incremented whenever the decoder configuration (avcC) changes. */
   readonly configVersion: number;
   encode(pic: DecodedPicture, keyFrame: boolean): void;
+  /** Encoder behaviour as observed so far (diagnostics and adaptation). */
+  readonly observed?: EncoderObservations;
   /** Wait (bounded) for outstanding frames and return finished samples. */
   collect(flush?: boolean): Promise<EncodedSample[]>;
   close(): void;
+}
+
+export interface EncoderObservations {
+  /** Profile of the configured codec string, e.g. "high" or "baseline". */
+  profile: string;
+  /** Smoothed time from encode() to the chunk being output (ms). */
+  latencyMs: number;
+  /** Frames the encoder held after the last collect(). */
+  heldFrames: number;
+  /** Chunks that came out with a timestamp earlier than the one before (B-frames). */
+  reordered: number;
+  /** Key frames the encoder produced without being asked to. */
+  unrequestedKeys: number;
+  /** 'probe' | 'on' | 'off': whether collect() flushes to release held frames. */
+  flushPolicy: 'probe' | 'on' | 'off';
+  /** Mean duration of those flushes (ms). */
+  flushMs: number;
 }
 
 export interface EncoderFactory {
@@ -65,6 +84,8 @@ export interface EncoderFactory {
     bitrate?: number;
     /** Scale output down to at most this height (0 = no cap). */
     maxHeight?: number;
+    /** Use Constrained Baseline (no B-frames, usually less encoder delay). */
+    baseline?: boolean;
   }): Promise<VideoEncoderBackend>;
 }
 
@@ -92,6 +113,10 @@ export interface TranscoderStats {
   decoderFallbacks: number;
   errors: number;
   lastError: string | null;
+  /** H.264 encoder behaviour (null until an encoder exists). */
+  encoder: EncoderObservations | null;
+  /** Automatic encoder adaptation that happened, if any. */
+  encoderNote: string | null;
 }
 
 export function emptyStats(): TranscoderStats {
@@ -116,5 +141,7 @@ export function emptyStats(): TranscoderStats {
     decoderFallbacks: 0,
     errors: 0,
     lastError: null,
+    encoder: null,
+    encoderNote: null,
   };
 }

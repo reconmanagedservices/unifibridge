@@ -48,8 +48,9 @@ export default defineBackground(() => {
         return;
       }
       case 'get-tab-status': {
-        if (!fromExtensionPage(sender)) return; // popup/diagnostics only
-        const s = tabStatus.get(msg.tabId);
+        if (!fromExtensionPage(sender) || typeof msg.tabId !== 'number') return; // popup/diagnostics only
+        // -1: the most recently updated tab, preferring one with streams.
+        const s = msg.tabId === -1 ? latestTabStatus() : tabStatus.get(msg.tabId);
         return Promise.resolve({ status: s?.status ?? null, updatedAt: s?.at ?? null } satisfies TabStatusResponse);
       }
       case 'engine-grant': {
@@ -88,6 +89,15 @@ export default defineBackground(() => {
 });
 
 const engineGrants = new Map<string, { origin: string; tabId: number; exp: number }>();
+
+function latestTabStatus() {
+  let best: { status: PageStatus; at: number } | undefined;
+  for (const s of tabStatus.values()) {
+    const rank = (x: { status: PageStatus; at: number }) => (x.status.streams.length ? 1e15 : 0) + x.at;
+    if (!best || rank(s) > rank(best)) best = s;
+  }
+  return best;
+}
 
 function pruneGrants() {
   const now = Date.now();

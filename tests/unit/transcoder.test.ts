@@ -125,6 +125,25 @@ describe('Transcoder', () => {
     expect(t.stats.state).toBe('active');
   });
 
+  it('switches to a Constrained Baseline encoder once when the encoder reorders output', async () => {
+    const log = { keys: [] as number[], pics: [] as string[] };
+    const base = fakeEncoderFactory(log);
+    const calls: (boolean | undefined)[] = [];
+    const factory: EncoderFactory = async (o) => {
+      calls.push(o.baseline);
+      const enc = await base(o);
+      const observed = { profile: o.baseline ? 'baseline' : 'high', latencyMs: 0, heldFrames: 0, reordered: o.baseline ? 0 : 1, unrequestedKeys: 0, flushPolicy: 'probe' as const, flushMs: 0 };
+      return Object.assign(enc, { observed });
+    };
+    const t = new Transcoder({ decoderFactory: fakeDecoderFactory, encoderFactory: factory, preferHardware: true });
+    await feed(t, fixture('av-hvc1-640x360.mp4'), 4096);
+    expect(calls).toEqual([false, true]);
+    expect(t.stats.encoderNote).toMatch(/Constrained Baseline \(reordered output\)/);
+    expect(t.stats.encoder?.profile).toBe('baseline');
+    // The switch starts the new encoder on a key frame.
+    expect(log.keys.length).toBeGreaterThanOrEqual(2);
+  });
+
   it('waits for a key frame after a discontinuity (seek)', async () => {
     const log = { keys: [] as number[], pics: [] as string[] };
     const t = new Transcoder({ decoderFactory: fakeDecoderFactory, encoderFactory: fakeEncoderFactory(log), preferHardware: true });

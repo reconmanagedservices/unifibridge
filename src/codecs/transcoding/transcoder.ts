@@ -54,6 +54,7 @@ export class Transcoder {
   private decoder: VideoDecoderBackend | undefined;
   private encoder: VideoEncoderBackend | undefined;
   private emittedConfigVersion = -1;
+  private baselineOnly = false;
   private initDirty = true;
   private seq = 1;
   private meta = new Map<number, FrameMeta>();
@@ -143,6 +144,24 @@ export class Transcoder {
    * must not be appended later under the page's new timeline, so discard
    * them by replacing the encoder.
    */
+  /**
+   * Switch to a Constrained Baseline encoder (no B-frames) when the
+   * browser's encoder reorders output, which this muxer does not support,
+   * or keeps holding frames back (adding live latency) and flushing could not
+   * release them cheaply. Done at most once per stream.
+   */
+  private adaptEncoder(): void {
+    const o = this.encoder?.observed;
+    if (!o || this.baselineOnly || o.profile === 'baseline') return;
+    const reorders = o.reordered > 0;
+    const lags = o.flushPolicy === 'off' && o.heldFrames >= 3 && this.stats.framesEncoded > 60;
+    if (!reorders && !lags) return;
+    this.baselineOnly = true;
+    this.stats.encoderNote = `switched H.264 encoder to Constrained Baseline (${reorders ? 'reordered output' : `${o.heldFrames} frames held`})`;
+    this.dropEncoder();
+    this.forceKeyNext = true;
+  }
+
   private dropEncoder(): void {
     if (!this.encoder) return;
     this.encoder.close();
@@ -241,8 +260,10 @@ export class Transcoder {
       preferHardware: this.opts.preferHardware,
       bitrate: this.opts.bitrate,
       maxHeight: this.opts.maxHeight,
+      baseline: this.baselineOnly,
     });
     this.stats.outputCodec = this.encoder.codec;
+    this.stats.encoder = this.encoder.observed ?? null;
     this.stats.encoderHardware = this.encoder.hardwareAccelerated;
     return this.encoder;
   }
@@ -348,6 +369,7 @@ export class Transcoder {
     if (this.encoder && (pics.length || final)) {
       encoded.push(...(await this.encoder.collect(final)));
       this.stats.framesEncoded += encoded.length;
+      this.adaptEncoder();
     }
 
     const out: Uint8Array[] = [];

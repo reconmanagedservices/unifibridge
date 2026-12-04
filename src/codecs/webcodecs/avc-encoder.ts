@@ -4,12 +4,19 @@
 
 import { avcCandidates } from '../detection/codec-strings';
 import { outputSize } from '../transcoding/transcoder';
-import type { DecodedPicture, EncodedSample, EncoderFactory, VideoEncoderBackend } from '../transcoding/types';
+import type { DecodedPicture, EncodedSample, EncoderFactory, EncoderObservations, VideoEncoderBackend } from '../transcoding/types';
 
 /** Frames an encoder may hold before we force a flush. */
 const MAX_HELD_FRAMES = 90;
 /** Upper bound on waiting for one segment's chunks. */
 const MAX_COLLECT_WAIT_MS = 500;
+/** Flushing per segment is only worth it while it stays this cheap. */
+const MAX_FLUSH_MS = 30;
+
+function profileName(codec: string): string {
+  const p = codec.slice(5, 7).toUpperCase();
+  return p === '42' ? 'baseline' : p === '4D' ? 'main' : p === '64' ? 'high' : p;
+}
 
 export function defaultBitrate(width: number, height: number, fps: number): number {
   // ~0.12 bits per pixel: visually transparent for surveillance content at
@@ -24,6 +31,7 @@ export async function findAvcEncoderConfig(
   fps: number,
   preferHardware: boolean,
   bitrate = defaultBitrate(width, height, fps),
+  baseline = false,
 ): Promise<VideoEncoderConfig | null> {
   if (typeof VideoEncoder === 'undefined') return null;
   // H.264 needs even dimensions for 4:2:0.
@@ -32,7 +40,8 @@ export async function findAvcEncoderConfig(
   if (w < 16 || h < 16 || w > 8192 || h > 8192) return null;
   const accel: HardwareAcceleration[] = preferHardware ? ['prefer-hardware', 'no-preference'] : ['no-preference'];
   for (const hardwareAcceleration of accel) {
-    for (const codec of avcCandidates(w, h, fps)) {
+    const codecs = avcCandidates(w, h, fps);
+    for (const codec of baseline ? codecs.filter((c) => c.startsWith('avc1.42')) : codecs) {
       const cfg: VideoEncoderConfig = {
         codec,
         width: w,
@@ -63,6 +72,11 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
   private outputs = 0;
   private lastOutputAt = 0;
   private outputGapMs = 0;
+  private encodedAt = new Map<number, number>();
+  private requestedKeys = new Set<number>();
+  private lastOutTs = -Infinity;
+  private flushTimes: number[] = [];
+  readonly observed: EncoderObservations;
   private usToTicks = new Map<number, number>();
   avcC: Uint8Array | undefined;
   configVersion = 0;
@@ -73,8 +87,18 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
     private timescale: number,
   ) {
     this.hardwareAccelerated = cfg.hardwareAcceleration === 'prefer-hardware' ? true : 'unknown';
+    this.observed = {
+      profile: profileName(cfg.codec),
+      latencyMs: 0,
+      heldFrames: 0,
+      reordered: 0,
+      unrequestedKeys: 0,
+      flushPolicy: 'probe',
+      flushMs: 0,
+    };
     this.encoder = new VideoEncoder({
       output: (chunk, meta) => {
+        this.observe(chunk.timestamp, chunk.type === 'key');
         const desc = meta?.decoderConfig?.description;
         if (desc) {
           const bytes = toBytes(desc);
@@ -107,6 +131,24 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
   get codec() {
     return this.cfg.codec;
   }
+
+  private observe(ts: number, key: boolean) {
+    const o = this.observed;
+    const at = this.encodedAt.get(ts);
+    this.encodedAt.delete(ts);
+    if (at !== undefined) {
+      const lat = performance.now() - at;
+      o.latencyMs = o.latencyMs ? o.latencyMs * 0.9 + lat * 0.1 : lat;
+    }
+    if (ts < this.lastOutTs) o.reordered++;
+    this.lastOutTs = Math.max(this.lastOutTs, ts);
+    if (key && this.outputs > 0 && !this.requestedKeys.has(ts)) {
+      o.unrequestedKeys++;
+      // Flushing to release held frames must not cost extra key frames.
+      if (o.flushPolicy !== 'off' && this.flushTimes.length) o.flushPolicy = 'off';
+    }
+    this.requestedKeys.delete(ts);
+  }
   get width() {
     return this.cfg.width;
   }
@@ -116,10 +158,10 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
 
   private scaler: OffscreenCanvas | undefined;
 
-  static create: EncoderFactory = async ({ width, height, fps, timescale, preferHardware, bitrate, maxHeight }) => {
+  static create: EncoderFactory = async ({ width, height, fps, timescale, preferHardware, bitrate, maxHeight, baseline }) => {
     const out = outputSize(width, height, maxHeight ?? 0);
     const scaledBitrate = bitrate !== undefined ? Math.round((bitrate * out.width * out.height) / Math.max(1, width * height)) : undefined;
-    const cfg = await findAvcEncoderConfig(out.width, out.height, fps, preferHardware, scaledBitrate);
+    const cfg = await findAvcEncoderConfig(out.width, out.height, fps, preferHardware, scaledBitrate, baseline);
     if (!cfg) throw new Error(`no H.264 encoder available for ${width}x${height}`);
     return new WebCodecsAvcEncoder(cfg, timescale);
   };
@@ -129,6 +171,10 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
     const us = Math.round((pic.ptsTicks * 1e6) / this.timescale);
     this.usToTicks.set(us, pic.ptsTicks);
     if (this.usToTicks.size > 512) this.usToTicks.delete(this.usToTicks.keys().next().value!);
+    this.encodedAt.set(us, performance.now());
+    if (this.encodedAt.size > 512) this.encodedAt.delete(this.encodedAt.keys().next().value!);
+    if (keyFrame) this.requestedKeys.add(us);
+    if (this.requestedKeys.size > 64) this.requestedKeys.delete(this.requestedKeys.keys().next().value!);
     let frame = pic.toVideoFrame(us);
     try {
       const fw = frame.displayWidth;
@@ -191,7 +237,22 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
         const idleMs = Math.min(150, Math.max(15, 2 * this.outputGapMs));
         if (now - lastChange > idleMs || now - t0 > MAX_COLLECT_WAIT_MS) break;
       }
+      // Frames still held add latency (live view lags by that many frames).
+      // If flushing releases them cheaply and without extra key frames, do
+      // it every segment; the first few flushes are a probe.
+      if (this.pending > 0 && !this.error && this.observed.flushPolicy !== 'off') {
+        const f0 = performance.now();
+        await this.encoder.flush();
+        this.pending = 0;
+        this.flushTimes.push(performance.now() - f0);
+        if (this.flushTimes.length > 20) this.flushTimes.shift();
+        const avg = this.flushTimes.reduce((a, b) => a + b, 0) / this.flushTimes.length;
+        this.observed.flushMs = Math.round(avg * 10) / 10;
+        if (avg > MAX_FLUSH_MS) this.observed.flushPolicy = 'off';
+        else if (this.observed.flushPolicy === 'probe' && this.flushTimes.length >= 5) this.observed.flushPolicy = 'on';
+      }
     }
+    this.observed.heldFrames = this.pending;
     if (this.error) throw this.error;
     const out = this.done;
     this.done = [];
