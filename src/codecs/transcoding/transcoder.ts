@@ -133,7 +133,21 @@ export class Transcoder {
     this.lastVideoPts = undefined;
     this.awaitingKey = true;
     this.forceKeyNext = true;
+    this.dropEncoder();
     if (this.decoder) await this.decoder.reset();
+  }
+
+  /**
+   * Some encoders hold a few frames back (see WebCodecsAvcEncoder.collect).
+   * After a seek or suspension those frames belong to the old position and
+   * must not be appended later under the page's new timeline, so discard
+   * them by replacing the encoder.
+   */
+  private dropEncoder(): void {
+    if (!this.encoder) return;
+    this.encoder.close();
+    this.encoder = undefined;
+    this.initDirty = true;
   }
 
   /** Stop decoding (non-visible tile); frees decoder resources. */
@@ -144,6 +158,7 @@ export class Transcoder {
     if (suspended) {
       this.decoder?.close();
       this.decoder = undefined;
+      this.dropEncoder();
       this.meta.clear();
       this.lastVideoPts = undefined;
     }

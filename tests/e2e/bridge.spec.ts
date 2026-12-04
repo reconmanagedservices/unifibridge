@@ -105,6 +105,23 @@ test.describe('with the extension', () => {
     expect((await videoHealth(page, '#v')).meanLum).toBeGreaterThan(40);
   });
 
+  test('a recording buffered ahead in a hidden element is never suspended or thinned', async ({ context, background }) => {
+    await authorize(background, [ORIGIN]);
+    const page = await context.newPage();
+    const statuses: string[] = [];
+    await page.exposeFunction('__pvbStatus', (s: string) => statuses.push(s));
+    await page.addInitScript(() => document.addEventListener('pvb:status', (e) => (window as unknown as { __pvbStatus: (s: string) => void }).__pvbStatus((e as CustomEvent).detail)));
+    await page.goto(`${ORIGIN}/protect/recording.html?offscreen=1`);
+    await expect.poll(async () => (await videoHealth(page)).duration, { timeout: 20_000 }).toBeLessThan(4.1);
+    await page.waitForTimeout(3500); // longer than the suspend delay
+    const last = JSON.parse(statuses.at(-1)!) as { streams: { suspended: boolean; engine: { framesIn: number; framesDecoded: number; framesDropped: number } }[] };
+    expect(last.streams).toHaveLength(1);
+    const st = last.streams[0]!;
+    expect(st.suspended).toBe(false);
+    expect(st.engine.framesDropped).toBe(0);
+    expect(st.engine.framesDecoded).toBe(st.engine.framesIn);
+  });
+
   test('multi-camera: visible tiles play, off-screen tile is suspended', async ({ context, background }) => {
     await authorize(background, [ORIGIN]);
     const page = await context.newPage();
@@ -126,7 +143,11 @@ test.describe('with the extension', () => {
         { timeout: 20_000 },
       )
       .toEqual({ total: 4, suspended: 1 });
-    expect((await videoHealth(page, 'video', 3)).frames).toBe(0);
+    // Once suspended (after it has stayed hidden for a while), the off-screen
+    // live tile stops receiving decoded frames.
+    const f1 = (await videoHealth(page, 'video', 3)).frames;
+    await page.waitForTimeout(1500);
+    expect((await videoHealth(page, 'video', 3)).frames - f1).toBeLessThanOrEqual(3);
     // Decoding ran in the extension-origin engine frame (granted via the
     // background), not the in-page fallback.
     const last = JSON.parse(statuses.at(-1)!) as { engine: string; log: { msg: string }[] };

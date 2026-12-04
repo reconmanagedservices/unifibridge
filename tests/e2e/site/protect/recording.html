@@ -2,5 +2,10 @@
 <html><head><meta charset="utf-8"><title>UniFi Protect (mock) - Recording</title></head><body>
 <div id="status"></div><div id="player"></div>
 <script src="/site/mock-player.js"></script>
-<script>window.rec = MockProtect.recording(document.getElementById('player'), '/fixtures/av-hvc1-640x360.mp4');</script>
+<script>
+  // ?offscreen=1: the player sits far below the viewport, like a recording
+  // the page preloads in a hidden element before showing it.
+  if (new URLSearchParams(location.search).get('offscreen')) document.getElementById('player').style.marginTop = '6000px';
+  window.rec = MockProtect.recording(document.getElementById('player'), '/fixtures/av-hvc1-640x360.mp4');
+</script>
 </body></html>

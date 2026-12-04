@@ -106,6 +106,8 @@ class BridgedSourceBuffer extends EventTarget {
   private removed = false;
   failed: string | null = null;
   suspended = false;
+  private pendingOffset: number | undefined;
+  private opsSeen = new Set<string>();
   onupdatestart: ((this: SourceBuffer, ev: Event) => unknown) | null = null;
   onupdate: ((this: SourceBuffer, ev: Event) => unknown) | null = null;
   onupdateend: ((this: SourceBuffer, ev: Event) => unknown) | null = null;
@@ -133,17 +135,23 @@ class BridgedSourceBuffer extends EventTarget {
   }
   set mode(v: AppendMode) {
     if (this._updating) throw domErr('InvalidStateError', 'SourceBuffer is updating');
+    this.noteOp(`set mode=${String(v)}`);
     this.real.mode = v;
   }
   get buffered() {
     return this.real.buffered;
   }
   get timestampOffset() {
-    return this.real.timestampOffset;
+    return this.pendingOffset ?? this.real.timestampOffset;
   }
   set timestampOffset(v: number) {
     if (this._updating) throw domErr('InvalidStateError', 'SourceBuffer is updating');
-    this.real.timestampOffset = v;
+    this.noteOp('set timestampOffset');
+    // Frames the encoder still holds belong to the old timeline: the change is
+    // applied to the real buffer just before the next append, after draining.
+    const n = Number(v);
+    if (n === (this.pendingOffset ?? this.real.timestampOffset)) return;
+    this.pendingOffset = n;
   }
   get appendWindowStart() {
     return this.real.appendWindowStart;
@@ -182,6 +190,16 @@ class BridgedSourceBuffer extends EventTarget {
     void (async () => {
       try {
         const stream = await this.stream;
+        if (this.pendingOffset !== undefined) {
+          const offset = this.pendingOffset;
+          for (const b of await stream.flush()) {
+            if (gen !== this.gen) return;
+            await this.appendReal(b);
+          }
+          if (gen !== this.gen) return;
+          this.real.timestampOffset = offset;
+          if (this.pendingOffset === offset) this.pendingOffset = undefined;
+        }
         const out = await stream.append(bytes);
         if (gen !== this.gen) return;
         for (const b of out) {
@@ -202,6 +220,7 @@ class BridgedSourceBuffer extends EventTarget {
 
   remove(start: number, end: number): void {
     this.checkUsable();
+    this.noteOp('remove()');
     if (this._updating) throw domErr('InvalidStateError', 'SourceBuffer is updating');
     this.begin();
     const gen = this.gen;
@@ -219,6 +238,7 @@ class BridgedSourceBuffer extends EventTarget {
   abort(): void {
     if (this.removed) throw domErr('InvalidStateError', 'SourceBuffer was removed');
     if (this.ms.readyState !== 'open') throw domErr('InvalidStateError', 'MediaSource is not open');
+    this.noteOp('abort()');
     this.gen++;
     void this.stream.then((s) => s.discontinuity(), () => {});
     if (this.real.updating) {
@@ -226,6 +246,16 @@ class BridgedSourceBuffer extends EventTarget {
         this.real.abort();
       } catch {
         /* ignore */
+      }
+    }
+    if (this.pendingOffset !== undefined) {
+      // The discontinuity discards anything held from the old timeline, so
+      // the new offset can apply right away (the next append would anyway).
+      try {
+        this.real.timestampOffset = this.pendingOffset;
+        this.pendingOffset = undefined;
+      } catch {
+        /* still updating: applied before the next append */
       }
     }
     if (this._updating) {
@@ -251,6 +281,13 @@ class BridgedSourceBuffer extends EventTarget {
   }
 
   // ---- bridge internals ---------------------------------------------------
+  /** Record (once per kind) which SourceBuffer operations the page uses. */
+  private noteOp(op: string) {
+    if (this.opsSeen.has(op)) return;
+    this.opsSeen.add(op);
+    this.host.log('info', `page SourceBuffer #${this.key}: first ${op}`);
+  }
+
   engineStream(): Promise<EngineStream> {
     return this.stream;
   }
@@ -394,6 +431,11 @@ export interface InstalledBridge {
   activeCount(): number;
 }
 
+/** A stream buffered less than this far ahead counts as live. */
+const LIVE_AHEAD_SEC = 3;
+/** How long a live stream must stay hidden before it is suspended. */
+const SUSPEND_AFTER_MS = 2000;
+
 export function installMseBridge(host: BridgeHost): InstalledBridge {
   const N = getNatives();
   const MSproto = MediaSource.prototype;
@@ -521,36 +563,69 @@ export function installMseBridge(host: BridgeHost): InstalledBridge {
     const src = v.currentSrc || v.src;
     return msByUrl.get(src)?.deref() ?? (v.srcObject instanceof MediaSource ? v.srcObject : undefined);
   }
-  function isVisible(ms: MediaSource): boolean {
+  /**
+   * Whether the element plays media that arrives just in time (a live feed).
+   * Only such streams may be suspended: a recording that the page buffers
+   * ahead must never lose frames, or it plays with holes later. Nothing
+   * buffered yet counts as not live (the page may be preloading).
+   */
+  function isLiveLike(v: HTMLVideoElement): boolean {
+    const b = v.buffered;
+    if (!b.length) return false;
+    return b.end(b.length - 1) - v.currentTime < LIVE_AHEAD_SEC;
+  }
+  function wantsDecoding(ms: MediaSource): boolean {
     if (host.config().backgroundPlayback) return true;
-    if (document.visibilityState === 'hidden') return false;
     const v = videoForMediaSource(ms);
     if (!v) return true; // unknown element: never starve it
-    return visible.get(v) ?? true;
+    const shown = document.visibilityState !== 'hidden' && (visible.get(v) ?? true);
+    // An ended MediaSource receives no more data, so there is nothing to save.
+    return shown || ms.readyState !== 'open' || !isLiveLike(v);
   }
+  const hiddenSince = new WeakMap<MediaSource, number>();
+  const resumedAt = new WeakMap<HTMLVideoElement, number>();
   function applyVisibility(ms: MediaSource) {
-    const vis = isVisible(ms);
+    const want = wantsDecoding(ms);
+    if (want) hiddenSince.delete(ms);
+    else if (!hiddenSince.has(ms)) hiddenSince.set(ms, performance.now());
+    // Suspend only after staying hidden for a while: layout changes (opening
+    // a camera, switching views) briefly report elements as not visible.
+    const suspend = !want && performance.now() - (hiddenSince.get(ms) ?? Infinity) >= SUSPEND_AFTER_MS;
     for (const b of bridgedByMs.get(ms) ?? []) {
       const was = b.suspended;
-      b.setSuspended(!vis);
-      if (was && vis) {
+      b.setSuspended(suspend);
+      if (was && !suspend) {
         const v = videoForMediaSource(ms);
-        if (v) setTimeout(() => jumpSmallGap(v), 500);
+        if (v) {
+          resumedAt.set(v, performance.now());
+          setTimeout(() => jumpSmallGap(v), 500);
+        }
       }
     }
   }
   document.addEventListener('visibilitychange', () => {
     for (const b of allBridged) applyVisibility(b.ms);
   });
+  // Re-evaluate periodically: buffering and the hidden-for timer change
+  // without any visibility event.
+  setInterval(() => {
+    for (const b of allBridged) applyVisibility(b.ms);
+  }, 1000);
 
-  /** After a suspension the buffer can contain a gap; hop over it. */
+  /**
+   * After resuming a suspended live stream the buffer can contain a gap;
+   * hop over it. Only right after our own resume: the page's own stalls and
+   * seeks are left to the page's player.
+   */
   function jumpSmallGap(v: HTMLVideoElement) {
+    const since = resumedAt.get(v);
+    if (since === undefined || performance.now() - since > 10_000) return;
     const ms = msForVideo(v);
     if (!ms || !bridgedByMs.get(ms)?.size) return;
     const b = v.buffered;
     const t = v.currentTime;
     for (let i = 0; i < b.length; i++) {
-      if (b.start(i) > t && b.start(i) - t < 30) {
+      if (b.start(i) > t && b.start(i) - t < 5) {
         const inRange = i > 0 && b.end(i - 1) > t + 0.1;
         if (!inRange) {
           host.log('debug', `jumping buffered gap ${t.toFixed(2)} → ${b.start(i).toFixed(2)}`);

@@ -243,8 +243,25 @@ export function installTransportTrace(log: TraceLog): void {
     Object.defineProperty(window, 'WebSocket', { value: Traced, writable: true, configurable: true, enumerable: false });
   }
 
+  // ---- media errors -----------------------------------------------------------
+  window.addEventListener(
+    'error',
+    (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLMediaElement) || !el.error) return;
+      log(`<video> error ${el.error.code}${el.error.message ? `: ${el.error.message.slice(0, 160)}` : ''}`);
+    },
+    true,
+  );
+  if (typeof MediaSource !== 'undefined') {
+    wrap(MediaSource.prototype, 'endOfStream', ([err]) => {
+      if (err) log(`page ended a MediaSource with error "${String(err)}"`);
+    });
+  }
+
   // ---- error text Protect shows ----------------------------------------------
-  const PLAYBACK_ERROR_RE = /(browser (cannot|can.?t|doesn.?t|does not) (play|support)[^.\n]{0,60}|unable to stream[^.\n]{0,80}|enhanced encoding[^.\n]{0,80})/i;
+  const PLAYBACK_ERROR_RE =
+    /(browser (cannot|can.?t|doesn.?t|does not) (play|support)[^.\n]{0,60}|unable to (stream|load|play)[^.\n]{0,80}|enhanced encoding[^.\n]{0,80}|(cannot|can.?t|could not|couldn.?t) be (loaded|played)[^.\n]{0,60}|failed to load[^.\n]{0,60}|something went wrong[^.\n]{0,60})/i;
   const check = (n: Node) => {
     const t = n.textContent ?? '';
     if (t.length > 50_000) return;
