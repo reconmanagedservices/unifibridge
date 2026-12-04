@@ -17,10 +17,12 @@ interface StubOpts {
   keyAfterFlush?: boolean;
   /** Swap the order of every pair of outputs (B-frame style). */
   reorder?: boolean;
+  /** The encoder makes every Nth frame a key frame on its own (its GOP). */
+  gop?: number;
 }
 
 /** Emits each chunk ~2 ms after input, but keeps the newest `lag` frames until more input or flush. */
-function stubEncoder({ lag, flushMs = 5, keyAfterFlush = false, reorder = false }: StubOpts) {
+function stubEncoder({ lag, flushMs = 5, keyAfterFlush = false, reorder = false, gop = 0 }: StubOpts) {
   const stats = { flushes: 0 };
   class StubVideoEncoder {
     static async isConfigSupported(config: unknown) {
@@ -31,6 +33,7 @@ function stubEncoder({ lag, flushMs = 5, keyAfterFlush = false, reorder = false 
     private sentDesc = false;
     private flushed = false;
     private swap: { timestamp: number; key: boolean } | null = null;
+    private n = 0;
     constructor(private init: Init) {}
     configure() {}
     private emit(f: { timestamp: number; key: boolean }) {
@@ -39,7 +42,8 @@ function stubEncoder({ lag, flushMs = 5, keyAfterFlush = false, reorder = false 
       this.init.output({ timestamp: f.timestamp, type: f.key ? 'key' : 'delta', byteLength: 4, copyTo: (d: Uint8Array) => d.set([0, 0, 0, 0]) }, meta);
     }
     encode(frame: { timestamp: number }, opts: { keyFrame: boolean }) {
-      this.queue.push({ timestamp: frame.timestamp, key: opts.keyFrame || (keyAfterFlush && this.flushed) });
+      const ownKey = gop > 0 && this.n++ % gop === gop - 1;
+      this.queue.push({ timestamp: frame.timestamp, key: opts.keyFrame || ownKey || (keyAfterFlush && this.flushed) });
       this.flushed = false;
       while (this.queue.length > lag) {
         const f = this.queue.shift()!;
@@ -125,9 +129,16 @@ describe('WebCodecsAvcEncoder.collect', () => {
   });
 
   it('stops flushing when flushes are slow', async () => {
-    const r = await run({ lag: 4, flushMs: 60 }, 4);
+    const r = await run({ lag: 4, flushMs: 200 }, 4);
     expect(r.observed.flushPolicy).toBe('off');
     expect(r.perSegment.reduce((a, s) => a + s.n, 0) + r.tail).toBe(12);
+  });
+
+  it("keeps flushing when the encoder's own periodic key frames appear", async () => {
+    const r = await run({ lag: 16, gop: 4 }, 8);
+    expect(r.observed.unrequestedKeys).toBeGreaterThan(0);
+    expect(r.observed.flushPolicy).toBe('on');
+    expect(r.perSegment.map((s) => s.n)).toEqual([3, 3, 3, 3, 3, 3, 3, 3]);
   });
 
   it('detects reordered (B-frame) output', async () => {

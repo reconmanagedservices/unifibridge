@@ -61,6 +61,7 @@ You can set modes per site (**Settings → Sites**). On slower computers, use Pr
 2. **Diagnostics → Active Protect tab** shows every stream's state, decoder, FPS, drops and the last error, plus a log.
 3. **Diagnostics → Report** exports a sanitized JSON report for support. Tokens, IDs and addresses are removed, and it contains no footage.
 4. If the diagnostics page says *"Protect still showed an Enhanced Encoding error"*, your Protect version plays video in a way the bridge does not yet handle. Please export a report.
+5. **Firefox on Windows, live view lags about half a second:** Firefox 144 and later collects H.264 encoder input into batches (`dom.media.webcodecs.batch-encoding-size`). The bridge forces each batch out after every chunk of video, which normally keeps the delay low. If the diagnostics "H.264 encoder" column still shows many frames held, set that preference to `1` in `about:config` and restart Firefox.
 
 ### Important for evidence
 

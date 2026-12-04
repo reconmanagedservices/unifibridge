@@ -10,8 +10,12 @@ import type { DecodedPicture, EncodedSample, EncoderFactory, EncoderObservations
 const MAX_HELD_FRAMES = 90;
 /** Upper bound on waiting for one segment's chunks. */
 const MAX_COLLECT_WAIT_MS = 500;
-/** Flushing per segment is only worth it while it stays this cheap. */
-const MAX_FLUSH_MS = 30;
+/**
+ * A flush also encodes the frames it releases (Firefox on Windows batches
+ * up to ~16 frames), so its duration is mostly work that had to happen
+ * anyway. Only a pathologically slow flush disables per-segment flushing.
+ */
+const MAX_FLUSH_MS = 150;
 
 function profileName(codec: string): string {
   const p = codec.slice(5, 7).toUpperCase();
@@ -76,6 +80,12 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
   private requestedKeys = new Set<number>();
   private lastOutTs = -Infinity;
   private flushTimes: number[] = [];
+  /** Timestamp of the first frame submitted after a flush. */
+  private firstAfterFlush: number | null = null;
+  private flushedSinceEncode = false;
+  /** First-after-flush frames seen, and how many of them were key frames. */
+  private postFlushFrames = 0;
+  private postFlushKeys = 0;
   readonly observed: EncoderObservations;
   private usToTicks = new Map<number, number>();
   avcC: Uint8Array | undefined;
@@ -144,8 +154,16 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
     this.lastOutTs = Math.max(this.lastOutTs, ts);
     if (key && this.outputs > 0 && !this.requestedKeys.has(ts)) {
       o.unrequestedKeys++;
-      // Flushing to release held frames must not cost extra key frames.
-      if (o.flushPolicy !== 'off' && this.flushTimes.length) o.flushPolicy = 'off';
+    }
+    // Encoders insert periodic key frames on their own; that is fine. But if
+    // frames right after a flush keep coming out as key frames, flushing
+    // restarts the encoder: stop, since a key frame every segment would waste
+    // most of the bitrate.
+    if (ts === this.firstAfterFlush) {
+      this.firstAfterFlush = null;
+      this.postFlushFrames++;
+      if (key && !this.requestedKeys.has(ts)) this.postFlushKeys++;
+      if (this.postFlushFrames >= 4 && this.postFlushKeys / this.postFlushFrames > 0.5) o.flushPolicy = 'off';
     }
     this.requestedKeys.delete(ts);
   }
@@ -160,7 +178,10 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
 
   static create: EncoderFactory = async ({ width, height, fps, timescale, preferHardware, bitrate, maxHeight, baseline }) => {
     const out = outputSize(width, height, maxHeight ?? 0);
-    const scaledBitrate = bitrate !== undefined ? Math.round((bitrate * out.width * out.height) / Math.max(1, width * height)) : undefined;
+    let scaledBitrate = bitrate !== undefined ? Math.round((bitrate * out.width * out.height) / Math.max(1, width * height)) : undefined;
+    // Constrained Baseline (no CABAC, no 8x8 transform) needs roughly a third
+    // more bits for the same quality.
+    if (baseline) scaledBitrate = Math.round((scaledBitrate ?? defaultBitrate(out.width, out.height, fps)) * 1.35);
     const cfg = await findAvcEncoderConfig(out.width, out.height, fps, preferHardware, scaledBitrate, baseline);
     if (!cfg) throw new Error(`no H.264 encoder available for ${width}x${height}`);
     return new WebCodecsAvcEncoder(cfg, timescale);
@@ -174,6 +195,10 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
     this.encodedAt.set(us, performance.now());
     if (this.encodedAt.size > 512) this.encodedAt.delete(this.encodedAt.keys().next().value!);
     if (keyFrame) this.requestedKeys.add(us);
+    if (this.flushedSinceEncode) {
+      this.firstAfterFlush = us;
+      this.flushedSinceEncode = false;
+    }
     if (this.requestedKeys.size > 64) this.requestedKeys.delete(this.requestedKeys.keys().next().value!);
     let frame = pic.toVideoFrame(us);
     try {
@@ -244,6 +269,7 @@ export class WebCodecsAvcEncoder implements VideoEncoderBackend {
         const f0 = performance.now();
         await this.encoder.flush();
         this.pending = 0;
+        this.flushedSinceEncode = true;
         this.flushTimes.push(performance.now() - f0);
         if (this.flushTimes.length > 20) this.flushTimes.shift();
         const avg = this.flushTimes.reduce((a, b) => a + b, 0) / this.flushTimes.length;
